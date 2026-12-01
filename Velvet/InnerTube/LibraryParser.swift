@@ -2,10 +2,14 @@ import Foundation
 
 /// A titled group of videos, e.g. History's "Today" / "Yesterday".
 nonisolated struct FeedSection: Identifiable, Sendable {
-    var id: String { title ?? "_untitled" }
+    /// Position and title. The title alone is not unique: sections can have no header, and
+    /// two can have the same one.
+    var id: String
     var title: String?
     var videos: [Video]
     var shorts: [Video]
+
+    static func id(position: Int, title: String?) -> String { "\(position)|\(title ?? "")" }
 }
 
 /// A playlist (or podcast/course) card from the Playlists page.
@@ -25,25 +29,30 @@ nonisolated struct PlaylistSummary: Identifiable, Hashable, Sendable {
 nonisolated enum LibraryParser {
     /// Splits a browse/continuation response into its item sections, keeping their headers.
     static func sections(in json: JSON) -> [FeedSection] {
+        let found = unnumberedSections(in: json).filter { !$0.videos.isEmpty || !$0.shorts.isEmpty }
+        return found.enumerated().map { index, section in
+            var section = section
+            section.id = FeedSection.id(position: index, title: section.title)
+            return section
+        }
+    }
+
+    private static func unnumberedSections(in json: JSON) -> [FeedSection] {
         // Channel-style pages (e.g. YouTube's Live page) group items in titled shelves.
         let shelves = json.all("richShelfRenderer")
         if !shelves.isEmpty {
             return shelves.map { section(title: $0["title"].text, from: $0) }
-                .filter { !$0.videos.isEmpty || !$0.shorts.isEmpty }
         }
         let sectionNodes = json.all("itemSectionRenderer")
-        guard !sectionNodes.isEmpty else {
-            return [section(title: nil, from: json)].filter { !$0.videos.isEmpty || !$0.shorts.isEmpty }
-        }
+        guard !sectionNodes.isEmpty else { return [section(title: nil, from: json)] }
         return sectionNodes.map { node in
             section(title: node["header"]["itemSectionHeaderRenderer"]["title"].text, from: node)
         }
-        .filter { !$0.videos.isEmpty || !$0.shorts.isEmpty }
     }
 
     private static func section(title: String?, from json: JSON) -> FeedSection {
         let all = VideoParser.videos(in: json)
-        return FeedSection(title: title, videos: all.filter { $0.kind != .short }, shorts: all.filter { $0.kind == .short })
+        return FeedSection(id: "", title: title, videos: all.filter { $0.kind != .short }, shorts: all.filter { $0.kind == .short })
     }
 
     static func playlists(in json: JSON) -> [PlaylistSummary] {

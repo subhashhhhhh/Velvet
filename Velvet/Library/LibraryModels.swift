@@ -58,6 +58,8 @@ final class SectionedFeedModel {
                     sections[last].videos += section.videos
                     sections[last].shorts += section.shorts
                 } else {
+                    // Its place in the whole list, not in its page.
+                    section.id = FeedSection.id(position: sections.count, title: section.title)
                     sections.append(section)
                 }
             }
