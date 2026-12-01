@@ -45,8 +45,8 @@ nonisolated struct StreamFormat: Hashable, Sendable {
         // YouTube's rule: the short side, or the 16:9 height for the long side, whichever is larger.
         let short = min(width, height), long = max(width, height)
         let raw = max(short, long * 9 / 16)
-        // Snap to the nearest standard tier.
-        return VideoQuality.allCases.compactMap(\.maxHeight).min { abs($0 - raw) < abs($1 - raw) } ?? raw
+        // Snap to the nearest tier YouTube has (144p and 240p are not quality settings, but exist).
+        return ([144, 240] + VideoQuality.allCases.compactMap(\.maxHeight)).min { abs($0 - raw) < abs($1 - raw) } ?? raw
     }
 
     /// "1440p (2560×1080)" when the shape isn't 16:9, else "1440p".
@@ -110,7 +110,9 @@ nonisolated struct StreamInfo: Sendable {
         let videoOnly = formats.filter { $0.hasVideo && !$0.hasAudio && !$0.isHLS }
         let order = Self.codecPreference(codec)
         let withinCap = videoOnly.filter { ($0.tier ?? 0) <= maxHeight }
-        let pool = withinCap.isEmpty ? videoOnly : withinCap
+        // Nothing fits the cap: use the smallest tier above it, like the HLS path, not the largest.
+        let smallest = videoOnly.map { $0.tier ?? 0 }.min()
+        let pool = withinCap.isEmpty ? videoOnly.filter { ($0.tier ?? 0) == smallest } : withinCap
         // Highest resolution first; among equals, the preferred codec; then fps, bitrate.
         let video = pool.max { a, b in
             if (a.tier ?? 0) != (b.tier ?? 0) { return (a.tier ?? 0) < (b.tier ?? 0) }
@@ -199,7 +201,7 @@ extension StreamInfo {
                 width: f["width"].int,
                 height: f["height"].int,
                 qualityLabel: note.firstMatch(of: /^(\d{3,4})p/).flatMap { Int($0.1) },
-                audioClass: note.hasPrefix("high") ? 3 : note.hasPrefix("medium") ? 2 : note.hasPrefix("low") ? 1 : 0,
+                audioClass: Self.audioClass(note: note),
                 fps: f["fps"].double,
                 vcodec: f["vcodec"].string,
                 acodec: f["acodec"].string,
@@ -222,6 +224,21 @@ extension StreamInfo {
         expires = earliestExpiry.isFinite
             ? Date(timeIntervalSince1970: earliestExpiry)
             : Date().addingTimeInterval(isLive ? 30 * 60 : 5 * 60 * 60)
+    }
+}
+
+extension StreamInfo {
+    /// High 3, medium 2, low 1, unknown 0. The class is one of the note's comma-separated
+    /// parts; on videos with several audio tracks the track's name comes before it
+    /// ("english original (default), medium").
+    nonisolated static func audioClass(note: String) -> Int {
+        for part in note.split(separator: ",") {
+            let p = part.trimmingCharacters(in: .whitespaces)
+            if p.hasPrefix("high") { return 3 }
+            if p.hasPrefix("medium") { return 2 }
+            if p.hasPrefix("low") { return 1 }
+        }
+        return 0
     }
 }
 
