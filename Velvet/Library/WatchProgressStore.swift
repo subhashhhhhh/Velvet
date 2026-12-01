@@ -81,8 +81,10 @@ extension Video {
     /// "1:02:03" / "12:04" → seconds.
     nonisolated var durationSeconds: Double? {
         guard let duration else { return nil }
-        let parts = duration.split(separator: ":").compactMap { Double($0) }
-        guard !parts.isEmpty, parts.count <= 3 else { return nil }
+        let fields = duration.split(separator: ":", omittingEmptySubsequences: false)
+        // Every field must be a number: dropping a bad one would give a shorter length.
+        let parts = fields.compactMap { Int($0) }.map(Double.init)
+        guard !parts.isEmpty, parts.count == fields.count, parts.count <= 3 else { return nil }
         return parts.reduce(0) { $0 * 60 + $1 }
     }
 }

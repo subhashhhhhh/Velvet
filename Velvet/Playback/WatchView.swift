@@ -974,6 +974,9 @@ enum RichText {
         for match in timestamp?.matches(in: text, range: full) ?? [] {
             guard let range = Range(match.range, in: out), out[range].link == nil else { continue }
             func part(_ i: Int) -> Int { match.range(at: i).location == NSNotFound ? 0 : Int(ns.substring(with: match.range(at: i))) ?? 0 }
+            // 0:75 and 1:75:00 are not times.
+            let hasHours = match.range(at: 1).location != NSNotFound
+            guard part(3) < 60, !hasHours || part(2) < 60 else { continue }
             let seconds = part(1) * 3600 + part(2) * 60 + part(3)
             out[range].link = URL(string: "velvet-seek://\(seconds)")
         }
