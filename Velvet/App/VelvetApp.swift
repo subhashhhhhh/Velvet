@@ -1,6 +1,25 @@
 import SwiftUI
 
 @main
+enum VelvetMain {
+    static func main() {
+        // The unit tests load into this app. Without this, a test run would start a second
+        // signed-in Velvet (feeds, inbox polling, tool updates) beside the user's own.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            TestHostApp.main()
+        } else {
+            VelvetApp.main()
+        }
+    }
+}
+
+/// What runs instead of Velvet while it hosts the unit tests: no window, no `AppModel`.
+private struct TestHostApp: App {
+    var body: some Scene {
+        Settings { EmptyView() }
+    }
+}
+
 struct VelvetApp: App {
     @State private var app = AppModel()
     @Environment(\.scenePhase) private var scenePhase

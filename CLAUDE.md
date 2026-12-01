@@ -21,7 +21,7 @@ Velvet uses these items:
 
 ## 2. Source structure
 
-All source files are in `Velvet/`.
+All source files are in `Velvet/`. The unit tests are in `VelvetTests/`.
 
 | Folder | Contents |
 |---|---|
@@ -168,6 +168,23 @@ WARNING: Do not capture windows of the "Picture in Picture" process. These windo
 CAUTION: The Debug app shares `~/Library/Application Support/Velvet` with the installed app. Opening a series episode in a test adds it to the user's Continue Watching (`series.json`); back the file up first and restore it after.
 
 CAUTION: Do not do account actions (like, subscribe, Watch Later, playlists) in a test. These actions change the account of the user.
+
+### 8.3 Unit tests
+
+The unit tests are in `VelvetTests/`. They use Swift Testing. To do the tests, do this command:
+
+```sh
+xcodebuild -project Velvet.xcodeproj -scheme Velvet -derivedDataPath <scratchpad>/dd test
+```
+
+Show only the results. Use `grep -E "error:|✘|Test run with"` on the output.
+
+1. The tests load into the app. The app starts without a window and without `AppModel` when it hosts the tests (`VelvetMain` in `VelvetApp.swift`).
+2. Write each test from the necessary behavior, not from the current code. Do not make a test weaker to make it pass. A test that fails shows a defect in the app.
+3. The fixtures are written by hand. Do not add captured responses from the account of the user to the repository.
+4. Disable a test only when it stops the test process. Write the reason in `.disabled(...)`.
+
+CAUTION: Do not call `YouTubeSession.save()`, `YouTubeSession.absorb(...)` or `WatchProgressStore.record(...)` in a test. These functions write the session file and the progress file of the user.
 
 ## 9. Known limits
 

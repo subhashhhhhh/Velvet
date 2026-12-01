@@ -23,6 +23,9 @@ targets:
       - path: Velvet
     dependencies:
       - package: MPVKit
+    scheme:
+      testTargets:
+        - VelvetTests
     settings:
       base:
         PRODUCT_NAME: Velvet
@@ -53,3 +56,27 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
         Release:
           SWIFT_COMPILATION_MODE: wholemodule
+  VelvetTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: VelvetTests
+    dependencies:
+      - target: Velvet
+    settings:
+      base:
+        PRODUCT_NAME: VelvetTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.subhash.VelvetTests
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        # The tests load into the app: they use `@testable import Velvet`.
+        BUNDLE_LOADER: $(TEST_HOST)
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Velvet.app/Contents/MacOS/Velvet
+        SWIFT_VERSION: "6.0"
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
