@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import Velvet
@@ -425,5 +426,52 @@ import Testing
             #expect(r.errorDescription?.isEmpty == false)
             #expect(!r.symbol.isEmpty)
         }
+    }
+}
+
+// MARK: - Render size
+
+/// mpv must draw exactly the pixels the view shows: any second scaling by Core Animation
+/// is bilinear and makes text jagged on a 1× screen.
+@Suite struct RenderSizeTests {
+    private let hd = CGSize(width: 1920, height: 1080)
+    private let uhd = CGSize(width: 3840, height: 2160)
+    private let fullHDScreen = CGSize(width: 1920, height: 1080)
+    private let retina = CGSize(width: 2880, height: 1800)
+
+    @Test func aViewWithTheVideosShapeIsFilledPixelForPixel() {
+        #expect(MPVPlayer.renderSize(for: uhd, in: CGSize(width: 1012, height: 569), screen: fullHDScreen) == CGSize(width: 1012, height: 569))
+        #expect(MPVPlayer.renderSize(for: hd, in: CGSize(width: 320, height: 180), screen: fullHDScreen) == CGSize(width: 320, height: 180))
+        #expect(MPVPlayer.renderSize(for: uhd, in: fullHDScreen, screen: fullHDScreen) == fullHDScreen)
+    }
+
+    @Test func theVideoIsFittedInsideAViewOfAnotherShape() {
+        // A theater band wider than the video: the height decides.
+        #expect(MPVPlayer.renderSize(for: hd, in: CGSize(width: 1614, height: 720), screen: fullHDScreen) == CGSize(width: 1280, height: 720))
+        // A vertical video in a wide view.
+        #expect(MPVPlayer.renderSize(for: CGSize(width: 1080, height: 1920), in: CGSize(width: 1000, height: 600), screen: fullHDScreen)
+            == CGSize(width: 338, height: 600))
+    }
+
+    @Test func neverMoreThanTheVideoItself() {
+        #expect(MPVPlayer.renderSize(for: CGSize(width: 640, height: 360), in: fullHDScreen, screen: fullHDScreen) == CGSize(width: 640, height: 360))
+        #expect(MPVPlayer.renderSize(for: hd, in: CGSize(width: 2560, height: 1440), screen: retina) == hd)
+    }
+
+    @Test func neverMoreThanTheScreen() {
+        #expect(MPVPlayer.renderSize(for: uhd, in: CGSize(width: 5000, height: 3000), screen: fullHDScreen) == fullHDScreen)
+        #expect(MPVPlayer.renderSize(for: uhd, in: nil, screen: retina) == CGSize(width: 2880, height: 1620))
+    }
+
+    @Test func withoutAViewTheVideosOwnSizeIsUsed() {
+        #expect(MPVPlayer.renderSize(for: hd, in: nil, screen: retina) == hd)
+        // A view that has no size yet is not a view.
+        #expect(MPVPlayer.renderSize(for: hd, in: .zero, screen: retina) == hd)
+    }
+
+    @Test func aDegenerateSizeDoesNotCollapseTheDrawable() {
+        let tiny = MPVPlayer.renderSize(for: hd, in: CGSize(width: 2, height: 2), screen: fullHDScreen)
+        #expect(tiny.width >= 2 && tiny.height >= 2)
+        #expect(MPVPlayer.renderSize(for: .zero, in: fullHDScreen, screen: fullHDScreen) == .zero)
     }
 }

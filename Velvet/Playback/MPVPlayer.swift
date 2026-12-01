@@ -242,9 +242,10 @@ final class MPVPlayer {
         isLooping = options.loop
         layer.backgroundColor = NSColor.black.cgColor
         layer.framebufferOnly = true
-        // mpv renders at the video's own resolution; Core Animation scales the frames to whatever
-        // size the host view is (page, fullscreen, PiP). Resizing therefore never needs mpv to
-        // reconfigure, so animations stay smooth and paused frames stay correct.
+        // While the host view changes size (page ↔ fullscreen ↔ PiP, window resize), Core
+        // Animation scales the frames to it, so animations stay smooth. Once the size settles,
+        // mpv renders at exactly that many pixels (`surfaceResized`): Core Animation's scaling
+        // is plain bilinear, which made text and edges jagged on a 1× screen.
         layer.contentsGravity = .resizeAspect
         // Lets the layer go brighter than SDR white (EDR) when mpv hands it HDR frames; SDR
         // video is unaffected.
@@ -253,9 +254,11 @@ final class MPVPlayer {
         layer.drawableSize = Self.renderSize(for: CGSize(width: 1920, height: 1080))
 
         core = MPVCore(layer: layer, options: [
-            // Cheap scalers/no extra passes: we render 1:1 at the video's resolution and the
-            // final fit is a GPU transform, so mpv's high-quality scaling work would be wasted.
+            // Cheap scalers and no extra passes, except for downscaling: a 4K or 1080p video in
+            // a window or in PiP is shrunk 2–6×, and bilinear aliases badly at those ratios.
             ("profile", "fast"),
+            ("dscale", "hermite"),
+            ("correct-downscaling", "yes"),
             ("vo", "gpu-next"),
             ("gpu-api", "vulkan"),
             ("gpu-context", "moltenvk"),
@@ -402,6 +405,7 @@ final class MPVPlayer {
     func host(in view: MPVSurfaceView) {
         guard layerHost !== view else { return }
         layerHost?.release()
+        view.onPixelSize = { [weak self] in self?.surfaceResized($0) }
         view.adopt(layer)
         layerHost = view
     }
@@ -436,31 +440,60 @@ final class MPVPlayer {
     @ObservationIgnored private var renderTask: Task<Void, Never>?
     @ObservationIgnored private var aspectNudge = false
 
-    /// Video size capped to the largest screen (pixels), keeping its aspect ratio.
-    nonisolated static func renderSize(for video: CGSize) -> CGSize {
+    /// The host view's size in pixels, as last reported.
+    @ObservationIgnored private var surfacePixels: CGSize?
+
+    /// The size mpv renders at: the video fitted into the host view, in pixels, so what mpv
+    /// draws goes to the screen 1:1. Never more than the video itself or the largest screen
+    /// (a bigger view is filled by Core Animation). Without a view yet, the video's own size.
+    nonisolated static func renderSize(for video: CGSize, in surface: CGSize? = nil) -> CGSize {
         let screens = NSScreen.screens.map { CGSize(width: $0.frame.width * $0.backingScaleFactor,
                                                      height: $0.frame.height * $0.backingScaleFactor) }
         let screen = screens.max { $0.width * $0.height < $1.width * $1.height } ?? CGSize(width: 2880, height: 1800)
-        let scale = min(1, screen.width / video.width, screen.height / video.height)
-        return CGSize(width: (video.width * scale).rounded(), height: (video.height * scale).rounded())
+        return renderSize(for: video, in: surface, screen: screen)
     }
 
-    /// When a new video's dimensions arrive, match the drawable to them. MPVKit's MoltenVK
-    /// context only reads the drawable size when mpv reconfigures, so nudge
-    /// `video-aspect-override` by ~0.001% to trigger that — once per video, not per resize.
+    nonisolated static func renderSize(for video: CGSize, in surface: CGSize?, screen: CGSize) -> CGSize {
+        guard video.width > 0, video.height > 0 else { return video }
+        var scale = min(1, screen.width / video.width, screen.height / video.height)
+        if let surface, surface.width > 1, surface.height > 1 {
+            scale = min(scale, surface.width / video.width, surface.height / video.height)
+        }
+        return CGSize(width: max(2, (video.width * scale).rounded()), height: max(2, (video.height * scale).rounded()))
+    }
+
+    /// The host view changed size (or the layer moved to another view). Called for every
+    /// frame of a resize or animation, so the new render size is applied once it stops.
+    func surfaceResized(_ pixels: CGSize) {
+        guard pixels != surfacePixels else { return }
+        surfacePixels = pixels
+        scheduleRenderSize(after: .milliseconds(150))
+    }
+
+    /// When a new video's dimensions arrive, match the drawable to them.
     private func videoDimensionsChanged() {
+        // w and h arrive as separate events; settle before acting.
+        scheduleRenderSize(after: .milliseconds(40))
+    }
+
+    /// MPVKit's MoltenVK context only reads the drawable size when mpv reconfigures, so nudge
+    /// `video-aspect-override` by ~0.001% to trigger that.
+    private func scheduleRenderSize(after delay: Duration) {
         renderTask?.cancel()
         renderTask = Task {
-            // w and h arrive as separate events; settle before acting.
-            try? await Task.sleep(for: .milliseconds(40))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let size = videoSize, size.width > 0, size.height > 0 else { return }
-            let target = Self.renderSize(for: size)
+            let target = Self.renderSize(for: size, in: surfacePixels)
             guard target != layer.drawableSize else { return }
             layer.drawableSize = target
             layerHost?.syncDrawable() // re-fit the new drawable into the current view
             aspectNudge.toggle()
             let aspect = size.width / size.height * (aspectNudge ? 1.00001 : 0.99999)
             core?.set("video-aspect-override", String(format: "%.8f", aspect))
+            #if DEBUG
+            Logger(subsystem: "com.subhash.Velvet", category: "Player")
+                .debug("Render size \(Int(target.width))×\(Int(target.height)) for a \(Int(size.width))×\(Int(size.height)) video in \(Int(self.surfacePixels?.width ?? 0))×\(Int(self.surfacePixels?.height ?? 0)) pixels")
+            #endif
         }
     }
 

@@ -18,6 +18,8 @@ struct VideoSurface: NSViewRepresentable {
 /// player, or the Picture in Picture window); `MPVPlayer.host(in:)` moves it between them.
 final class MPVSurfaceView: NSView {
     private var metal: CAMetalLayer?
+    /// Told the view's size in pixels each time it may have changed, while it hosts the video.
+    var onPixelSize: ((CGSize) -> Void)?
     /// Plain black backing layer; mpv's Metal layer is a sublayer we position and scale.
     private let container = CALayer()
 
@@ -63,6 +65,7 @@ final class MPVSurfaceView: NSView {
         guard let metal else { return }
         if metal.superlayer === container { metal.removeFromSuperlayer() }
         self.metal = nil
+        onPixelSize = nil
     }
 
     override func layout() {
@@ -98,15 +101,20 @@ final class MPVSurfaceView: NSView {
         guard drawable.width > 1, drawable.height > 1 else { return }
         let content = CGSize(width: drawable.width / scale, height: drawable.height / scale)
         let fit = min(bounds.width / content.width, bounds.height / content.height)
+        // On whole pixels: centred on a half pixel, a frame that needs no scaling is blurred.
+        let fitted = CGSize(width: content.width * fit, height: content.height * fit)
+        let origin = CGPoint(x: ((bounds.width - fitted.width) / 2 * scale).rounded() / scale,
+                             y: ((bounds.height - fitted.height) / 2 * scale).rounded() / scale)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true) // follow the view exactly; no implicit lag
         metal.contentsScale = scale
         metal.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         metal.bounds = CGRect(origin: .zero, size: content)
-        metal.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        metal.position = CGPoint(x: bounds.minX + origin.x + fitted.width / 2, y: bounds.minY + origin.y + fitted.height / 2)
         metal.setAffineTransform(CGAffineTransform(scaleX: fit, y: fit))
         CATransaction.commit()
+        onPixelSize?(CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded()))
     }
 }
 
