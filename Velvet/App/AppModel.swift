@@ -915,6 +915,18 @@ final class AppModel {
         // Sidebar collapse + player growth animate together; the video scales along smoothly.
         let animation = Animation.smooth(duration: 0.35)
         log.debug("player fullscreen → \(!self.playerFullscreen, privacy: .public) from \(Thread.callStackSymbols.dropFirst(1).prefix(4).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(1).joined() }.joined(separator: " ← "), privacy: .public)")
+        // Tell the player where its view will end, so it draws at that size in time.
+        if !playerFullscreen {
+            if let window, let screen = window.screen {
+                // The player fills the window, and the window fills the screen if it does not yet.
+                let points = windowIsFullscreen ? (window.contentView?.bounds.size ?? window.frame.size) : screen.frame.size
+                let scale = window.backingScaleFactor
+                activePlayer?.willEnterFullscreen(pixels: CGSize(width: points.width * scale, height: points.height * scale),
+                                                  duration: windowIsFullscreen ? 0.35 : 0.7)
+            }
+        } else {
+            activePlayer?.willLeaveFullscreen(duration: playerOwnsWindowFullscreen && windowIsFullscreen ? 0.7 : 0.35)
+        }
         if !playerFullscreen {
             withAnimation(animation) { playerFullscreen = true }
             releaseHiddenPageMemory()

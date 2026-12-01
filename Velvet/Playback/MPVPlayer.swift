@@ -38,7 +38,16 @@ nonisolated final class MPVMetalLayer: CAMetalLayer, @unchecked Sendable {
 
     /// Asks for `size` (pixels) at mpv's next reconfigure. The caller then makes mpv reconfigure.
     func requestRenderSize(_ size: CGSize) {
-        lock.lock(); pending = size; lock.unlock()
+        lock.lock(); pending = size; requestedAt = CACurrentMediaTime(); lock.unlock()
+    }
+    private var requestedAt: CFTimeInterval = 0
+    /// How long the last requested size waited for mpv, in seconds (for the debug log).
+    private(set) var lastWait: CFTimeInterval = 0
+
+    /// The size that waits for mpv, if any.
+    var pendingRenderSize: CGSize? {
+        lock.lock(); defer { lock.unlock() }
+        return pending
     }
 
     /// Applies a size that mpv never picked up (it did not reconfigure). True if there was one.
@@ -83,6 +92,11 @@ nonisolated final class MPVMetalLayer: CAMetalLayer, @unchecked Sendable {
         super.drawableSize = size
         CATransaction.commit()
         if !Thread.isMainThread { CATransaction.flush() }
+        lastWait = CACurrentMediaTime() - requestedAt
+        #if DEBUG
+        Logger(subsystem: "com.subhash.Velvet", category: "Player")
+            .debug("Render size \(Int(size.width))×\(Int(size.height)) taken by mpv after \(Int(self.lastWait * 1000)) ms")
+        #endif
         onRenderSizeApplied?()
     }
 }
@@ -544,7 +558,9 @@ final class MPVPlayer {
     func surfaceResized(_ pixels: CGSize) {
         guard pixels != surfacePixels else { return }
         surfacePixels = pixels
-        scheduleRenderSize(after: .milliseconds(150))
+        // Not before an announced animation ends (see `surfaceWillResize`).
+        let hold = max(0, announcedUntil - CACurrentMediaTime())
+        scheduleRenderSize(after: .milliseconds(60 + Int(hold * 1000)))
     }
 
     /// When a new video's dimensions arrive, match the drawable to them.
@@ -553,31 +569,80 @@ final class MPVPlayer {
         scheduleRenderSize(after: .milliseconds(40))
     }
 
-    /// MPVKit's MoltenVK context only reads the drawable size when mpv reconfigures, so nudge
-    /// `video-aspect-override` by ~0.001% to trigger that.
+    // An animated change of size whose end is known (player full screen on and off). Without
+    // this, the new render size is asked for only after the view stops, and mpv needs a
+    // further 150–200 ms to draw at it: the picture stayed soft for that long after each
+    // animation. Asking ahead puts the sharp frames on screen as the animation ends.
+
+    @ObservationIgnored private var announcedTask: Task<Void, Never>?
+    @ObservationIgnored private var announcedUntil: CFTimeInterval = 0
+    /// The view's size before the player went to full screen, to come back to.
+    @ObservationIgnored private var sizeBeforeFullscreen: CGSize?
+    /// How long mpv takes to draw at a new size while it plays (measured: about 165 ms).
+    private static let renderSizeLatency = 0.17
+
+    /// The host view starts an animation of `duration` seconds that ends at `pixels`.
+    /// The size the view then really has still decides (`surfaceResized`), so a wrong
+    /// guess costs one more change of size, not a wrong picture.
+    func surfaceWillResize(to pixels: CGSize, duration: Double) {
+        guard let size = videoSize, size.width > 0, size.height > 0, pixels.width > 1, pixels.height > 1 else { return }
+        let target = Self.renderSize(for: size, in: pixels)
+        announcedUntil = CACurrentMediaTime() + duration
+        // Larger: at once, so the frames are sharp for the whole animation (they are scaled
+        // down until it ends). Smaller: late, so they are not scaled up during it.
+        let grows = target.width > layer.drawableSize.width
+        let delay = grows ? 0 : max(0, duration - Self.renderSizeLatency)
+        announcedTask?.cancel()
+        announcedTask = Task {
+            try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
+            guard !Task.isCancelled else { return }
+            requestRenderSize(target, for: size)
+        }
+    }
+
+    /// The player goes to full screen in a view of `pixels`.
+    func willEnterFullscreen(pixels: CGSize, duration: Double) {
+        sizeBeforeFullscreen = surfacePixels
+        surfaceWillResize(to: pixels, duration: duration)
+    }
+
+    /// The player goes back to the size it had before full screen.
+    func willLeaveFullscreen(duration: Double) {
+        guard let before = sizeBeforeFullscreen else { return }
+        sizeBeforeFullscreen = nil
+        surfaceWillResize(to: before, duration: duration)
+    }
+
     private func scheduleRenderSize(after delay: Duration) {
         renderTask?.cancel()
         renderTask = Task {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let size = videoSize, size.width > 0, size.height > 0 else { return }
             let target = Self.renderSize(for: size, in: surfacePixels)
-            guard target != layer.drawableSize else { return }
-            // The layer takes the size when mpv reconfigures (see MPVMetalLayer).
-            layer.requestRenderSize(target)
-            aspectNudge.toggle()
-            let aspect = size.width / size.height * (aspectNudge ? 1.00001 : 0.99999)
-            core?.set("video-aspect-override", String(format: "%.8f", aspect))
-            // mpv reconfigures at its next frame, which can take a few hundred ms. If it never does (no video is loaded), set
-            // the size here, so the layer is not left waiting.
-            try? await Task.sleep(for: .seconds(1))
+            requestRenderSize(target, for: size)
+            // mpv reconfigures at its next frame (about 170 ms while it plays, up to a second
+            // while paused). If it never does (no video is loaded), set the size here, so the
+            // layer is not left waiting.
+            try? await Task.sleep(for: .seconds(1.2))
             if !Task.isCancelled, layer.applyPendingRenderSize() {
                 Logger(subsystem: "com.subhash.Velvet", category: "Player").info("Render size applied without a reconfigure")
             }
             #if DEBUG
             Logger(subsystem: "com.subhash.Velvet", category: "Player")
-                .debug("Render size \(Int(target.width))×\(Int(target.height)) for a \(Int(size.width))×\(Int(size.height)) video in \(Int(self.surfacePixels?.width ?? 0))×\(Int(self.surfacePixels?.height ?? 0)) pixels")
+                .debug("Render size \(Int(self.layer.drawableSize.width))×\(Int(self.layer.drawableSize.height)) (mpv took \(Int(self.layer.lastWait * 1000)) ms) for a \(Int(size.width))×\(Int(size.height)) video in \(Int(self.surfacePixels?.width ?? 0))×\(Int(self.surfacePixels?.height ?? 0)) pixels")
             #endif
         }
+    }
+
+    /// Asks mpv to draw at `target`. The layer takes the size when mpv reconfigures (see
+    /// MPVMetalLayer). MPVKit's MoltenVK context only reads the size then, so nudge
+    /// `video-aspect-override` by ~0.001% to make mpv reconfigure.
+    private func requestRenderSize(_ target: CGSize, for video: CGSize) {
+        guard target != (layer.pendingRenderSize ?? layer.drawableSize) else { return }
+        layer.requestRenderSize(target)
+        aspectNudge.toggle()
+        let aspect = video.width / video.height * (aspectNudge ? 1.00001 : 0.99999)
+        core?.set("video-aspect-override", String(format: "%.8f", aspect))
     }
 
     // MARK: - Controls
