@@ -34,7 +34,7 @@ nonisolated enum LiveChatParser {
                 if let r = item["liveChatTextMessageRenderer"], let m = message(r) { added.append(m) }
                 if let r = item["liveChatPaidMessageRenderer"], var m = message(r) {
                     m.paidAmount = r["purchaseAmountText"].text
-                    m.paidColor = r["bodyBackgroundColor"].double.map { UInt32(truncatingIfNeeded: Int64($0)) }
+                    m.paidColor = r["bodyBackgroundColor"].int.map { UInt32(truncatingIfNeeded: $0) }
                     added.append(m)
                 }
             }
@@ -49,7 +49,8 @@ nonisolated enum LiveChatParser {
                 let data = c[key]
                 if let t = data["continuation"].string {
                     token = t
-                    if let ms = data["timeoutMs"].double { wait = .milliseconds(Int(ms)) }
+                    // Bounded before the conversion: Int(_:) stops the app on a huge or non-finite value.
+                    if let ms = data["timeoutMs"].double, ms.isFinite { wait = .milliseconds(Int(min(max(ms, 1_000), 10_000))) }
                 }
             }
         }

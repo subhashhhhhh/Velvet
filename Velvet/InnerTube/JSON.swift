@@ -65,7 +65,9 @@ nonisolated enum JSON: Sendable, Equatable {
         default: nil
         }
     }
-    var int: Int? { double.map { Int($0) } }
+    /// Truncated toward zero. Nil when the number is not finite or does not fit an `Int`:
+    /// these values come from the server, and `Int(_:)` would stop the app on them.
+    var int: Int? { double.flatMap { Int(exactly: $0.rounded(.towardZero)) } }
     var bool: Bool? { if case .bool(let b) = self { b } else { nil } }
     var array: [JSON] { if case .array(let a) = self { a } else { [] } }
     var object: [String: JSON]? { if case .object(let o) = self { o } else { nil } }
@@ -99,7 +101,9 @@ nonisolated enum JSON: Sendable, Equatable {
         switch self {
         case .object(let o):
             if let v = o[key] { return v }
-            for v in o.values { if let hit = v.first(key) { return hit } }
+            // Sorted, like `all`: dictionary order changes from launch to launch, and the
+            // same response must always give the same value.
+            for k in o.keys.sorted() { if let hit = o[k]!.first(key) { return hit } }
             return nil
         case .array(let a):
             for v in a { if let hit = v.first(key) { return hit } }

@@ -271,15 +271,13 @@ private let memberBadge = #"{"liveChatAuthorBadgeRenderer": {"customThumbnail": 
     }
 
     /// "Keep polling within sane bounds regardless of what the server suggests."
-    @Test(.disabled("LiveChatParser converts timeoutMs with Int(_:) before clamping, which traps on these values and would take the whole test run down. Enable once it clamps first."),
-          arguments: ["1e30", "1e19"])
+    @Test(arguments: ["1e30", "1e19"])
     func anAbsurdTimeoutIsClampedNotFatal(_ timeoutMs: String) {
         let page = LiveChatParser.page(from: chat(continuations: #"{"timedContinuationData": {"continuation": "T", "timeoutMs": \#(timeoutMs)}}"#))
         #expect(page.pollAfter == .seconds(10))
     }
 
-    @Test(.disabled("Same trap, reached through a string: Double(\"nan\") is NaN and Int(NaN) stops the app."),
-          arguments: ["\"nan\"", "\"inf\""])
+    @Test(arguments: ["\"nan\"", "\"inf\""])
     func aNonFiniteTimeoutFallsBackToASaneInterval(_ timeoutMs: String) {
         let page = LiveChatParser.page(from: chat(continuations: #"{"timedContinuationData": {"continuation": "T", "timeoutMs": \#(timeoutMs)}}"#))
         #expect(page.pollAfter >= .seconds(1))

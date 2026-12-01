@@ -96,14 +96,12 @@ import Testing
 
     /// Server data reaches `int` unchecked (thumbnail sizes, text offsets, counts). A value
     /// that is not a finite, representable integer must read as nil, not stop the app.
-    @Test(.disabled("JSON.int traps on these inputs and would take the whole test run down. Enable once it returns nil."),
-          arguments: ["nan", "inf", "-inf", "infinity", "1e400", "1e19", "-1e19"])
+    @Test(arguments: ["nan", "inf", "-inf", "infinity", "1e400", "1e19", "-1e19"])
     func intIsNilForValuesThatDoNotFitAnInt(_ text: String) {
         #expect(JSON.string(text).int == nil)
     }
 
-    @Test(.disabled("JSON.int traps on these inputs and would take the whole test run down. Enable once it returns nil."),
-          arguments: [1e19, -1e19, 1e300, Double.infinity, Double.nan])
+    @Test(arguments: [1e19, -1e19, 1e300, Double.infinity, Double.nan])
     func intIsNilForNumbersThatDoNotFitAnInt(_ value: Double) {
         #expect(JSON.number(value).int == nil)
     }
