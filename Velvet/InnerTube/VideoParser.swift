@@ -51,6 +51,35 @@ nonisolated enum VideoParser {
         }
     }
 
+    /// The "load more" token of the page's own list of items.
+    ///
+    /// A page can hold other continuations: a channel page has one for its About panel, and
+    /// taking the last one found asked for that panel, so a channel's videos stopped after
+    /// the first 30. The list's own token is the one that sits among the items, so this
+    /// takes the continuation with the most items beside it.
+    static func listContinuation(in json: JSON) -> String? {
+        var best: (token: String, siblings: Int)?
+        func visit(_ json: JSON) {
+            switch json {
+            case .object(let o):
+                for key in o.keys.sorted() where key != "continuationItemRenderer" { visit(o[key]!) }
+            case .array(let a):
+                for item in a {
+                    let c = item["continuationItemRenderer"]
+                    if !c.isNull, let token = c["continuationEndpoint"]["continuationCommand"]["token"].string ?? c.first("token")?.string,
+                       a.count - 1 > best?.siblings ?? -1 {
+                        best = (token, a.count - 1)
+                    }
+                }
+                for item in a { visit(item) }
+            default:
+                break
+            }
+        }
+        visit(json)
+        return best?.token
+    }
+
     static func parse(key: String, _ r: JSON) -> Video? {
         switch key {
         case "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "playlistVideoRenderer":

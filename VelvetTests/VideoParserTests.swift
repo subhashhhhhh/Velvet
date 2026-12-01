@@ -594,3 +594,88 @@ private func renderer(_ edit: (inout [String: JSON]) -> Void) -> JSON {
         #expect(Video(id: "a", title: "t", duration: text).durationSeconds == nil)
     }
 }
+
+// MARK: - The list's own continuation
+
+@Suite struct ListContinuationTests {
+    private func item(_ id: String) -> String { #"{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"\#(id)","title":{"simpleText":"\#(id)"}}}}}"# }
+    private func more(_ token: String) -> String { #"{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"\#(token)"}}}}"# }
+
+    /// A channel page: the grid's token, and another one for the About panel that comes later
+    /// in the response. Taking the last one stopped a channel's videos after the first page.
+    @Test func aChannelPageGivesTheGridsTokenNotTheAboutPanels() {
+        let json = J(#"""
+        {"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"richGridRenderer": {"contents": [
+            \#(item("a")), \#(item("b")), \#(item("c")), \#(more("GRID"))]}}}}]}},
+         "header": {"pageHeaderRenderer": {"content": {"pageHeaderViewModel": {"description": {"engagementPanel": {"sectionListRenderer": {"contents": [
+            {"itemSectionRenderer": {"contents": [\#(more("ABOUT"))]}}]}}}}}}},
+         "onResponseReceivedActions": [{"x": {"sectionListRenderer": {"contents": [{"itemSectionRenderer": {"contents": [\#(more("ABOUT2"))]}}]}}}]}
+        """#)
+        #expect(VideoParser.listContinuation(in: json) == "GRID")
+        // The old rule, for the record.
+        #expect(VideoParser.continuations(in: json).last != "GRID")
+    }
+
+    @Test func aContinuationResponseGivesTheNextToken() {
+        let json = J(#"{"onResponseReceivedActions": [{"appendContinuationItemsAction": {"continuationItems": [\#(item("d")), \#(item("e")), \#(more("NEXT"))]}}]}"#)
+        #expect(VideoParser.listContinuation(in: json) == "NEXT")
+    }
+
+    @Test func theLastPageHasNoToken() {
+        let json = J(#"{"onResponseReceivedActions": [{"appendContinuationItemsAction": {"continuationItems": [\#(item("y")), \#(item("z"))]}}]}"#)
+        #expect(VideoParser.listContinuation(in: json) == nil)
+        #expect(VideoParser.listContinuation(in: J("{}")) == nil)
+    }
+
+    @Test func aTokenInsideAButtonIsFound() {
+        let json = J(#"[\#(item("a")), {"continuationItemRenderer": {"button": {"buttonRenderer": {"command": {"continuationCommand": {"token": "BUTTON"}}}}}}]"#)
+        #expect(VideoParser.listContinuation(in: json) == "BUTTON")
+    }
+
+    /// A page whose only continuation stands alone (a list that has not loaded any item yet).
+    @Test func aLoneContinuationIsStillUsed() {
+        #expect(VideoParser.listContinuation(in: J(#"{"contents": [\#(more("ONLY"))]}"#)) == "ONLY")
+    }
+
+    @Test func aContinuationWithoutATokenIsNotChosen() {
+        let json = J(#"{"a": [\#(item("a")), \#(item("b")), {"continuationItemRenderer": {"trigger": "x"}}], "b": [\#(more("REAL"))]}"#)
+        #expect(VideoParser.listContinuation(in: json) == "REAL")
+    }
+}
+
+// MARK: - Card thumbnails
+
+@Suite struct CardThumbnailTests {
+    private func video(_ widths: [Int], kind: Video.Kind = .video) -> Video {
+        Video(id: "abc", title: "t", kind: kind, thumbnails: widths.map {
+            Thumbnail(url: URL(string: "https://t/\($0).jpg")!, width: $0, height: $0 * 9 / 16)
+        })
+    }
+
+    /// History and Watch Later list 336 pixels at most; a card must not stretch that.
+    @Test func smallListedThumbnailsAreReplacedByTheLargeFile() {
+        let choice = video([168, 196, 246, 336]).cardThumbnail(minWidth: 480)
+        #expect(choice.url == URL(string: "https://i.ytimg.com/vi/abc/hq720.jpg"))
+        #expect(choice.fallback?.lastPathComponent == "336.jpg")
+    }
+
+    @Test func aLargeEnoughListedThumbnailIsUsedAsItIs() {
+        let choice = video([168, 336, 720]).cardThumbnail(minWidth: 480)
+        #expect(choice.url.lastPathComponent == "720.jpg")
+        #expect(choice.fallback == nil)
+        #expect(video([480]).cardThumbnail(minWidth: 480).url.lastPathComponent == "480.jpg")
+    }
+
+    @Test func aVideoWithNoListedThumbnailStillGetsOne() {
+        let choice = video([]).cardThumbnail(minWidth: 480)
+        #expect(choice.url == URL(string: "https://i.ytimg.com/vi/abc/hq720.jpg"))
+        #expect(choice.fallback == URL(string: "https://i.ytimg.com/vi/abc/mqdefault.jpg"))
+    }
+
+    /// The large file is 16:9; a Short's own vertical frame is the right picture for it.
+    @Test func shortsKeepTheirListedThumbnail() {
+        let choice = video([405], kind: .short).cardThumbnail(minWidth: 480)
+        #expect(choice.url.lastPathComponent == "405.jpg")
+        #expect(choice.fallback == nil)
+    }
+}

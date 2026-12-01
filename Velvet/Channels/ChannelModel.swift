@@ -38,6 +38,8 @@ final class ChannelTabContent {
         await Task { await self.load(.first) }.value
     }
 
+    var canLoadMore: Bool { continuation != nil }
+
     func loadMore() async {
         guard let token = continuation, !isLoading else { return }
         await load(.more(token))
@@ -72,7 +74,8 @@ final class ChannelTabContent {
             shorts += found.filter { $0.kind == .short && !known.contains($0.id) }
             let knownPlaylists = Set(playlists.map(\.id))
             playlists += LibraryParser.playlists(in: json).filter { !knownPlaylists.contains($0.id) }
-            continuation = VideoParser.continuations(in: json).last
+            continuation = VideoParser.listContinuation(in: json)
+            log.debug("Channel tab \(self.tab.title, privacy: .public): +\(found.count) found, \(self.videos.count) videos, \(self.shorts.count) shorts, more: \(self.continuation != nil)")
             MemoryRelief.soon()
         } catch {
             log.error("Channel tab \(self.tab.title, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")

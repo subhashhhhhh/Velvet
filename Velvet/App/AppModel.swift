@@ -1241,6 +1241,18 @@ final class AppModel {
         }
         if let id = UserDefaults.standard.string(forKey: "VelvetChannel"), !id.isEmpty {
             openChannel(id)
+            // `-VelvetChannelPagesTest <n>`: load n more pages of the channel's tab, as scrolling would, and log the counts.
+            let pages = UserDefaults.standard.integer(forKey: "VelvetChannelPagesTest")
+            if pages > 0 {
+                Task {
+                    try? await Task.sleep(for: .seconds(6))
+                    for page in 1...pages {
+                        guard let tab = channel?.currentTab else { break }
+                        await tab.loadMore()
+                        log.info("Test: channel page \(page): \(tab.videos.count) videos, more: \(tab.canLoadMore)")
+                    }
+                }
+            }
             // `-VelvetChannelSearch "words"`: search inside the channel and log the results.
             if let q = UserDefaults.standard.string(forKey: "VelvetChannelSearch"), !q.isEmpty {
                 Task {
