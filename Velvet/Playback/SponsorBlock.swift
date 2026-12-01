@@ -109,6 +109,8 @@ final class SponsorSkipper {
             if offered != nil { offered = nil }
             return
         }
+        // An offer is for the segment being played; it goes when playback moves to another one.
+        if let current = offered, current != segment { offered = nil }
         switch actions(segment.category) {
         case .skip where !handled.contains(segment.id):
             handled.insert(segment.id)
