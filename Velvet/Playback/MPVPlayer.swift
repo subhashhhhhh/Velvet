@@ -4,14 +4,86 @@ import QuartzCore
 import Libmpv
 import OSLog
 
-/// CAMetalLayer with MPVKit's MoltenVK flicker workaround (see mpv-player/mpv#13651).
+/// mpv's output layer.
+///
+/// Two things here work around how mpv, libplacebo and MoltenVK share the layer:
+///
+/// - MoltenVK briefly sets a 1×1 drawable to force presentation, which flickers
+///   (mpv-player/mpv#13651); that size is ignored.
+/// - A change of render size must reach mpv and the swapchain at the same moment. The
+///   swapchain always takes the layer's bounds (in pixels), at the next frame. mpv's own idea
+///   of the output size changes only when it reconfigures, and it then reads `drawableSize`.
+///   Changing the bounds first showed a frame or two drawn for the old size in a buffer of
+///   the new one: the picture jumped to a corner, or was cut off, each time the player went
+///   to full screen or PiP. So a new size waits in `pending`, and it is applied to the layer
+///   from inside mpv's read of `drawableSize`, on mpv's thread, just before mpv uses it.
 nonisolated final class MPVMetalLayer: CAMetalLayer, @unchecked Sendable {
-    /// MoltenVK briefly sets a 1×1 drawable to force presentation, which flickers; ignore it.
+    private let lock = NSLock()
+    private var pending: CGSize?
+    /// Called (on any thread) after a requested render size has been applied.
+    var onRenderSizeApplied: (@Sendable () -> Void)?
+
     override var drawableSize: CGSize {
-        get { super.drawableSize }
+        get {
+            if !Thread.isMainThread, let size = takePendingIfMPVAsks() {
+                apply(size)
+                return size
+            }
+            return super.drawableSize
+        }
         set {
             if Int(newValue.width) > 1 && Int(newValue.height) > 1 { super.drawableSize = newValue }
         }
+    }
+
+    /// Asks for `size` (pixels) at mpv's next reconfigure. The caller then makes mpv reconfigure.
+    func requestRenderSize(_ size: CGSize) {
+        lock.lock(); pending = size; lock.unlock()
+    }
+
+    /// Applies a size that mpv never picked up (it did not reconfigure). True if there was one.
+    @discardableResult
+    func applyPendingRenderSize() -> Bool {
+        lock.lock(); let size = pending; pending = nil; lock.unlock()
+        guard let size else { return false }
+        apply(size)
+        return true
+    }
+
+    /// The pending size, when this read of `drawableSize` comes from mpv itself (its MoltenVK
+    /// context, at a reconfigure). MoltenVK also reads it, for each frame; those reads must
+    /// keep the old size. mpv and MoltenVK are both linked into this binary, so the reads are
+    /// told apart by the function that made them. If its name is ever stripped from the
+    /// binary this finds nothing, and the size is applied late by `applyPendingRenderSize`.
+    private func takePendingIfMPVAsks() -> CGSize? {
+        lock.lock(); defer { lock.unlock() }
+        guard let size = pending else { return nil }
+        for address in Thread.callStackReturnAddresses.prefix(6) {
+            var info = Dl_info()
+            guard dladdr(UnsafeRawPointer(bitPattern: address.uintValue), &info) != 0, let name = info.dli_sname else { continue }
+            if strcmp(name, "moltenvk_reconfig") == 0 { pending = nil; return size }
+        }
+        return nil
+    }
+
+    /// Gives the layer `size` pixels without moving it on screen: the bounds change and the
+    /// transform changes the other way. A frame of the old size, still showing until mpv draws
+    /// the next one, is stretched over the same rectangle (`contentsGravity` is `resize`).
+    private func apply(_ size: CGSize) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let old = bounds.size
+        let fit = affineTransform().a
+        let points = CGSize(width: size.width / contentsScale, height: size.height / contentsScale)
+        bounds = CGRect(origin: .zero, size: points)
+        if old.width > 0, points.width > 0 {
+            let scale = old.width * fit / points.width
+            setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+        }
+        super.drawableSize = size
+        CATransaction.commit()
+        if !Thread.isMainThread { CATransaction.flush() }
+        onRenderSizeApplied?()
     }
 }
 
@@ -246,7 +318,9 @@ final class MPVPlayer {
         // Animation scales the frames to it, so animations stay smooth. Once the size settles,
         // mpv renders at exactly that many pixels (`surfaceResized`): Core Animation's scaling
         // is plain bilinear, which made text and edges jagged on a 1× screen.
-        layer.contentsGravity = .resizeAspect
+        // Stretch a frame over the layer when their sizes differ (for a moment, while the render
+        // size changes). With an aspect gravity a Metal layer does not scale its frames at all.
+        layer.contentsGravity = .resize
         // Lets the layer go brighter than SDR white (EDR) when mpv hands it HDR frames; SDR
         // video is unaffected.
         layer.wantsExtendedDynamicRangeContent = options.hdr
@@ -313,6 +387,9 @@ final class MPVPlayer {
             ("sub-margin-y", "48"),
             ("sub-auto", "no"),
         ])
+        layer.onRenderSizeApplied = { [weak self] in
+            Task { @MainActor in self?.layerHost?.syncDrawable() }
+        }
         guard let core else {
             failure = "Couldn't start the video engine."
             return
@@ -485,11 +562,17 @@ final class MPVPlayer {
             guard !Task.isCancelled, let size = videoSize, size.width > 0, size.height > 0 else { return }
             let target = Self.renderSize(for: size, in: surfacePixels)
             guard target != layer.drawableSize else { return }
-            layer.drawableSize = target
-            layerHost?.syncDrawable() // re-fit the new drawable into the current view
+            // The layer takes the size when mpv reconfigures (see MPVMetalLayer).
+            layer.requestRenderSize(target)
             aspectNudge.toggle()
             let aspect = size.width / size.height * (aspectNudge ? 1.00001 : 0.99999)
             core?.set("video-aspect-override", String(format: "%.8f", aspect))
+            // mpv reconfigures at its next frame, which can take a few hundred ms. If it never does (no video is loaded), set
+            // the size here, so the layer is not left waiting.
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled, layer.applyPendingRenderSize() {
+                Logger(subsystem: "com.subhash.Velvet", category: "Player").info("Render size applied without a reconfigure")
+            }
             #if DEBUG
             Logger(subsystem: "com.subhash.Velvet", category: "Player")
                 .debug("Render size \(Int(target.width))×\(Int(target.height)) for a \(Int(size.width))×\(Int(size.height)) video in \(Int(self.surfacePixels?.width ?? 0))×\(Int(self.surfacePixels?.height ?? 0)) pixels")
