@@ -35,6 +35,20 @@ nonisolated struct Video: Identifiable, Hashable, Sendable {
     var notInterestedToken: String?
     var dontRecommendChannelToken: String?
 
+    /// A thumbnail for a card `minWidth` pixels wide, and what to show if it does not load.
+    ///
+    /// History, Watch Later and playlists list thumbnails of 336 pixels at most, which a
+    /// card stretches. For those, this gives YouTube's 1280×720 file, which most videos have;
+    /// the largest listed one is then the fallback, for the videos that lack it.
+    func cardThumbnail(minWidth: Int) -> (url: URL, fallback: URL?) {
+        let listed = thumbnail(minWidth: minWidth)
+        let widest = thumbnails.map(\.width).max() ?? 0
+        guard kind != .short, widest < minWidth, let large = URL(string: "https://i.ytimg.com/vi/\(id)/hq720.jpg") else {
+            return (listed, nil)
+        }
+        return (large, listed)
+    }
+
     /// Smallest thumbnail at least `minWidth` pixels wide, else the largest available.
     /// Falls back to YouTube's predictable `mqdefault` (320×180) URL.
     func thumbnail(minWidth: Int) -> URL {

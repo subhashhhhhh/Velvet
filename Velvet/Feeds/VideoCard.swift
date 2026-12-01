@@ -75,8 +75,9 @@ struct VideoCard: View {
     }
 
     private var thumbnail: some View {
-        RemoteImage(url: brandedThumbnail ?? video.thumbnail(minWidth: 480),
-                    fallback: brandedThumbnail == nil ? nil : video.thumbnail(minWidth: 480))
+        let original = video.cardThumbnail(minWidth: 480)
+        return RemoteImage(url: brandedThumbnail ?? original.url,
+                           fallback: brandedThumbnail == nil ? original.fallback : (original.fallback ?? original.url))
             .aspectRatio(16 / 9, contentMode: .fit)
             .overlay(alignment: .bottomTrailing) { badge.padding(6) }
             .overlay(alignment: .topLeading) {
