@@ -161,7 +161,9 @@ nonisolated enum VideoParser {
         let badgeStyles = badges.compactMap { $0["badgeStyle"].string }
 
         // Metadata rows: [channel] then [views, age] — but the order varies by surface,
-        // so classify parts by what they say rather than where they are.
+        // so classify parts by what they say rather than where they are. A count starts with
+        // a number and a date holds one; a word alone ("view", "ago", "watching") is not
+        // enough, because channel names contain those words ("IGN Reviews", "Birdwatching HQ").
         let rows = meta["metadata"]["contentMetadataViewModel"]["metadataRows"].array
         var channelName: String?
         var viewCount: String?
@@ -171,13 +173,15 @@ nonisolated enum VideoParser {
             for part in row["metadataParts"].array {
                 guard let text = part["text"]["content"].string, !text.isEmpty else { continue }
                 let label = (part["accessibilityLabel"].string ?? text).lowercased()
-                if label.contains("watching") {
+                let isCount = label.first?.isNumber == true || label.hasPrefix("no ")
+                let hasNumber = label.contains(where: \.isNumber)
+                if isCount && label.contains("watching") {
                     viewCount = text.lowercased().contains("watching") ? text : "\(text) watching"
                     isLive = true
-                } else if label.contains("view") {
+                } else if isCount && label.contains("view") {
                     viewCount = text.lowercased().contains("view") ? text : "\(text) views"
-                } else if label.contains("ago") || label.contains("streamed") || label.contains("premiere")
-                            || label.contains("scheduled") {
+                } else if hasNumber && (label.hasSuffix(" ago") || label.hasPrefix("streamed ") || label.hasPrefix("premieres ")
+                                        || label.hasPrefix("premiered ") || label.hasPrefix("scheduled for ")) {
                     published = text
                 } else if rowIndex == 0 && channelName == nil {
                     channelName = text
