@@ -195,9 +195,12 @@ final class Preferences {
         searchSuggestions = get(.searchSuggestions, true)
         searchHistoryFromMyActivity = get(.searchHistoryFromMyActivity, true)
         showShortsShelf = get(.showShortsShelf, true)
-        shortsAfterRows = get(.shortsAfterRows, 3)
-        videosPerRow = get(.videosPerRow, 3)
-        videosPerRowSidebarHidden = get(.videosPerRowSidebarHidden, 4)
+        // Numbers are held to what the settings window offers: a stored value can be edited
+        // by hand or come from a launch argument, and the grid and the player use it as it is.
+        func positive<T: Comparable & Numeric>(_ key: Key, _ fallback: T) -> T { let v = get(key, fallback); return v > 0 ? v : fallback }
+        shortsAfterRows = min(max(get(.shortsAfterRows, 3), 0), 10)
+        videosPerRow = min(max(get(.videosPerRow, 3), 1), 8)
+        videosPerRowSidebarHidden = min(max(get(.videosPerRowSidebarHidden, 4), 1), 8)
         hideWatched = get(.hideWatched, false)
         hideMembersOnly = get(.hideMembersOnly, false)
         hidePromotions = get(.hidePromotions, true)
@@ -205,10 +208,10 @@ final class Preferences {
 
         quality = VideoQuality(rawValue: get(.quality, 1080)) ?? .p1080
         codec = VideoCodec(rawValue: get(.codec, "")) ?? .auto
-        defaultSpeed = get(.defaultSpeed, 1.0)
+        defaultSpeed = { let s = get(.defaultSpeed, 1.0); return s.isFinite && s > 0 ? s : 1.0 }()
         autoplay = get(.autoplay, true)
         hardwareDecoding = get(.hardwareDecoding, true)
-        bufferMB = get(.bufferMB, 150)
+        bufferMB = positive(.bufferMB, 150)
         prefetchOnHover = get(.prefetchOnHover, true)
         autoPictureInPicture = get(.autoPictureInPicture, true)
         pipOnScroll = get(.pipOnScroll, true)
@@ -217,7 +220,7 @@ final class Preferences {
         autoCaptions = get(.autoCaptions, false)
         queueAutoAdvance = get(.queueAutoAdvance, true)
         theaterMode = get(.theaterMode, false)
-        audioDelayMs = get(.audioDelayMs, 0)
+        audioDelayMs = min(max(get(.audioDelayMs, 0), -500), 1000)
         showDislikes = get(.showDislikes, true)
         hdr = get(.hdr, true)
         splitStreams = get(.splitStreams, true)
@@ -225,7 +228,7 @@ final class Preferences {
         hideAILikely = get(.hideAILikely, false)
         seriesTracking = get(.seriesTracking, true)
         uploadAlerts = get(.uploadAlerts, true)
-        notificationCheckMinutes = get(.notificationCheckMinutes, 5)
+        notificationCheckMinutes = positive(.notificationCheckMinutes, 5)
 
         sponsorBlockEnabled = get(.sponsorBlockEnabled, true)
         var actions = Dictionary(uniqueKeysWithValues: SponsorCategory.allCases.map { ($0, $0.defaultAction) })
@@ -269,6 +272,9 @@ final class Preferences {
     /// Restores every preference to its default.
     func resetAll() {
         for key in Key.allCases { defaults.removeObject(forKey: key.name) }
+        // Not a preference: without it, a store with no other sign of earlier use looks like
+        // a fresh install and the welcome flow comes back.
+        save(hasSeenWelcome, .hasSeenWelcome)
         let fresh = Preferences(defaults: defaults)
         startPage = fresh.startPage; appearance = fresh.appearance; searchSuggestions = fresh.searchSuggestions; searchHistoryFromMyActivity = fresh.searchHistoryFromMyActivity
         showShortsShelf = fresh.showShortsShelf; shortsAfterRows = fresh.shortsAfterRows
