@@ -86,6 +86,15 @@ import Testing
 
 // MARK: - Caption cleaning
 
+@Suite struct CaptionErrorTests {
+    @Test func aBlockedAddressIsToldApartFromOtherFailures() {
+        #expect(CaptionError(status: 429) == .addressBlocked)
+        #expect(CaptionError(status: 404) == .http(404))
+        #expect(CaptionError(status: 429).localizedDescription.contains("network"))
+        #expect(CaptionError(status: 500).localizedDescription.contains("500"))
+    }
+}
+
 @Suite struct CaptionCleanerTests {
     /// YouTube's rolling format. The lines holding a single space are part of it (they are
     /// written with \n here so an editor cannot strip them).

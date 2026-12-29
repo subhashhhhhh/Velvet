@@ -336,6 +336,7 @@ final class AppModel {
         s.page.accountName = { [weak self] in self?.account?.name }
         s.page.accountPhoto = { [weak self] in self?.account?.photo }
         s.onAudioFailed = { [weak self] in self?.showToast("YouTube refused the sound for this video. Try again in a moment.", seconds: 6) }
+        s.onCaptionsFailed = { [weak self] message in self?.showToast(message, seconds: 6) }
         s.onQualityLowered = { [weak self] label in self?.showToast("Lowered to \(label) to stop buffering") }
         s.player.onEnded = { [weak self, weak s] in
             guard let self, let s, s === self.watching, self.settings.queueAutoAdvance else { return }

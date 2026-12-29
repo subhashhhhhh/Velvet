@@ -158,6 +158,9 @@ final class PlayerSession: Identifiable {
     private(set) var selectedCaption: CaptionTrack?
     @ObservationIgnored private var captionTask: Task<Void, Never>?
 
+    /// Called when the chosen captions can't be loaded (for a notice).
+    @ObservationIgnored var onCaptionsFailed: ((String) -> Void)?
+
     func selectCaption(_ track: CaptionTrack?) {
         captionTask?.cancel()
         selectedCaption = track
@@ -170,7 +173,10 @@ final class PlayerSession: Identifiable {
                 player.showCaptions(file: file, title: track.label, language: track.languageCode)
             } catch {
                 log.error("Captions failed: \(error.localizedDescription, privacy: .public)")
-                if selectedCaption == track { selectedCaption = nil }
+                // Nil or another track: the viewer moved on, so the failure no longer matters.
+                guard !Task.isCancelled, selectedCaption == track else { return }
+                selectedCaption = nil
+                onCaptionsFailed?((error as? CaptionError)?.localizedDescription ?? "Couldn't load the captions.")
             }
         }
     }
