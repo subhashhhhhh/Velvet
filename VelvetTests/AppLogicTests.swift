@@ -103,6 +103,7 @@ import Testing
             #expect(p.bufferMB == 150)
             #expect(p.pipStyle == .floating)
             #expect(p.autoCaptions == false)
+            #expect(p.transcribeCaptions == false)
             #expect(p.theaterMode == false)
             #expect(p.sponsorBlockEnabled == true)
             #expect(p.sponsorBlockServer == "https://sponsor.ajay.app")
@@ -151,6 +152,7 @@ import Testing
         p.pipOnNavigate = false
         p.pipStyle = .system
         p.autoCaptions = true
+        p.transcribeCaptions = true
         p.queueAutoAdvance = false
         p.theaterMode = true
         p.uploadAlerts = false
@@ -190,7 +192,7 @@ import Testing
             "quality": "\(p.quality)", "codec": "\(p.codec)", "defaultSpeed": "\(p.defaultSpeed)", "autoplay": "\(p.autoplay)",
             "hardwareDecoding": "\(p.hardwareDecoding)", "bufferMB": "\(p.bufferMB)", "prefetchOnHover": "\(p.prefetchOnHover)",
             "autoPictureInPicture": "\(p.autoPictureInPicture)", "pipOnScroll": "\(p.pipOnScroll)", "pipOnNavigate": "\(p.pipOnNavigate)",
-            "pipStyle": "\(p.pipStyle)", "autoCaptions": "\(p.autoCaptions)", "queueAutoAdvance": "\(p.queueAutoAdvance)",
+            "pipStyle": "\(p.pipStyle)", "autoCaptions": "\(p.autoCaptions)", "transcribeCaptions": "\(p.transcribeCaptions)", "queueAutoAdvance": "\(p.queueAutoAdvance)",
             "theaterMode": "\(p.theaterMode)", "uploadAlerts": "\(p.uploadAlerts)", "notificationCheckMinutes": "\(p.notificationCheckMinutes)",
             "sponsorBlockEnabled": "\(p.sponsorBlockEnabled)",
             "sponsorActions": SponsorCategory.allCases.map { "\($0)=\(p.sponsorAction(for: $0))" }.joined(separator: ","),

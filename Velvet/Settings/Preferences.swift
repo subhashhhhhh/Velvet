@@ -131,6 +131,8 @@ final class Preferences {
     var pipOnNavigate: Bool { didSet { save(pipOnNavigate, .pipOnNavigate) } }
     var pipStyle: PiPStyle { didSet { save(pipStyle.rawValue, .pipStyle) } }
     var autoCaptions: Bool { didSet { save(autoCaptions, .autoCaptions) } }
+    /// Make captions on this Mac (with the TypeWhisper app) when YouTube gives none.
+    var transcribeCaptions: Bool { didSet { save(transcribeCaptions, .transcribeCaptions) } }
     var queueAutoAdvance: Bool { didSet { save(queueAutoAdvance, .queueAutoAdvance) } }
     /// The watch page's player spans the page (T). Remembered, like YouTube's.
     var theaterMode: Bool { didSet { save(theaterMode, .theaterMode) } }
@@ -218,6 +220,7 @@ final class Preferences {
         pipOnNavigate = get(.pipOnNavigate, true)
         pipStyle = PiPStyle(rawValue: get(.pipStyle, "")) ?? .floating
         autoCaptions = get(.autoCaptions, false)
+        transcribeCaptions = get(.transcribeCaptions, false)
         queueAutoAdvance = get(.queueAutoAdvance, true)
         theaterMode = get(.theaterMode, false)
         audioDelayMs = min(max(get(.audioDelayMs, 0), -500), 1000)
@@ -283,7 +286,7 @@ final class Preferences {
         autoplay = fresh.autoplay; hardwareDecoding = fresh.hardwareDecoding
         bufferMB = fresh.bufferMB; prefetchOnHover = fresh.prefetchOnHover
         autoPictureInPicture = fresh.autoPictureInPicture; pipOnScroll = fresh.pipOnScroll
-        autoCaptions = fresh.autoCaptions; queueAutoAdvance = fresh.queueAutoAdvance; theaterMode = fresh.theaterMode; audioDelayMs = fresh.audioDelayMs; showDislikes = fresh.showDislikes; hdr = fresh.hdr; splitStreams = fresh.splitStreams; hideAIChannels = fresh.hideAIChannels; hideAILikely = fresh.hideAILikely; seriesTracking = fresh.seriesTracking; uploadAlerts = fresh.uploadAlerts; notificationCheckMinutes = fresh.notificationCheckMinutes; pipOnNavigate = fresh.pipOnNavigate; pipStyle = fresh.pipStyle
+        autoCaptions = fresh.autoCaptions; transcribeCaptions = fresh.transcribeCaptions; queueAutoAdvance = fresh.queueAutoAdvance; theaterMode = fresh.theaterMode; audioDelayMs = fresh.audioDelayMs; showDislikes = fresh.showDislikes; hdr = fresh.hdr; splitStreams = fresh.splitStreams; hideAIChannels = fresh.hideAIChannels; hideAILikely = fresh.hideAILikely; seriesTracking = fresh.seriesTracking; uploadAlerts = fresh.uploadAlerts; notificationCheckMinutes = fresh.notificationCheckMinutes; pipOnNavigate = fresh.pipOnNavigate; pipStyle = fresh.pipStyle
         sponsorBlockEnabled = fresh.sponsorBlockEnabled; sponsorActions = fresh.sponsorActions
         showSkipNotice = fresh.showSkipNotice; sponsorBlockServer = fresh.sponsorBlockServer
         deArrowTitles = fresh.deArrowTitles; deArrowThumbnails = fresh.deArrowThumbnails
@@ -295,7 +298,7 @@ final class Preferences {
 
     private enum Key: CaseIterable {
         case startPage, appearance, searchSuggestions, searchHistoryFromMyActivity, showShortsShelf, shortsAfterRows, videosPerRow, videosPerRowSidebarHidden, hideWatched, hideMembersOnly, hidePromotions, hideBreakingNews
-        case quality, codec, defaultSpeed, autoplay, hardwareDecoding, bufferMB, prefetchOnHover, autoPictureInPicture, pipOnScroll, autoCaptions, pipOnNavigate, pipStyle, queueAutoAdvance
+        case quality, codec, defaultSpeed, autoplay, hardwareDecoding, bufferMB, prefetchOnHover, autoPictureInPicture, pipOnScroll, autoCaptions, transcribeCaptions, pipOnNavigate, pipStyle, queueAutoAdvance
         case uploadAlerts, notificationCheckMinutes, theaterMode
         case audioDelayMs, showDislikes, hdr, splitStreams, hideAIChannels, hideAILikely, seriesTracking
         case sponsorBlockEnabled, sponsorActions, showSkipNotice, sponsorBlockServer

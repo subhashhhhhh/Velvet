@@ -424,6 +424,11 @@ private struct PlaybackPane: View {
                 Toggle("Keep playing in Picture in Picture when leaving the video", isOn: $settings.pipOnNavigate)
                     .disabled(!PictureInPicture.isAvailable)
                 Toggle("Show captions automatically", isOn: $settings.autoCaptions)
+                Toggle("Make captions on this Mac when YouTube has none", isOn: $settings.transcribeCaptions)
+                Text(TypeWhisper.isInstalled || !settings.transcribeCaptions
+                     ? "Uses the free TypeWhisper app with its Parakeet Ultra model. Turn on the API server in TypeWhisper › Settings › Advanced. Velvet opens TypeWhisper when it's needed; the model uses about 1 GB of memory while it's loaded."
+                     : "TypeWhisper isn't installed. Get it from github.com/TypeWhisper/typewhisper-mac, then turn on its API server in Settings › Advanced.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Show dislike counts", isOn: $settings.showDislikes)
                 Toggle("Follow series (Part 2, Episode 3…) and queue the next episode", isOn: $settings.seriesTracking)
                 Stepper(value: $settings.audioDelayMs, in: -500...1000, step: 25) {

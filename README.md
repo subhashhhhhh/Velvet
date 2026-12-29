@@ -135,6 +135,7 @@ You can disable each service in the settings, except YouTube, Google and GitHub.
 - Velvet starts a video at the position where you stopped it.
 - The Mac and its display stay awake while a video plays.
 - Captions: manual, auto-generated and auto-translated.
+- Captions made on your Mac, for when YouTube gives none. This needs the free app [TypeWhisper](https://github.com/TypeWhisper/typewhisper-mac) with its API server on. To use it, select **Settings › Playback › Make captions on this Mac when YouTube has none**. Velvet sends the audio of the video only to TypeWhisper on your Mac. Live streams and downloads do not have these captions.
 - Chapters on the seek bar.
 - Preview pictures when you point at the seek bar or drag on it. Downloads and live streams do not have them.
 - Theater mode and loop.
