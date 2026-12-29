@@ -82,6 +82,8 @@ nonisolated struct StreamInfo: Sendable {
     /// Caption tracks worth offering (manual, original auto-generated, auto-translated to the user's language).
     var captions: [CaptionTrack] = []
     var chapters: [Chapter] = []
+    /// Preview pictures for the seek bar. Nil for live streams and downloads.
+    var storyboards: Storyboards?
 
     var isExpired: Bool { Date() > expires.addingTimeInterval(-10 * 60) }
 
@@ -217,6 +219,7 @@ extension StreamInfo {
             return format
         }
         captions = CaptionParser.tracks(from: json, preferredLanguage: Locale.current.language.languageCode?.identifier ?? "en")
+        storyboards = isLive ? nil : Storyboards(ytdlp: json)
         chapters = json["chapters"].array.compactMap { c in
             guard let start = c["start_time"].double, let title = c["title"].string else { return nil }
             return Chapter(start: start, end: c["end_time"].double, title: title)

@@ -275,7 +275,8 @@ struct PlayerControls: View {
             VStack(spacing: 8) {
                 SeekBar(position: scrubbing ?? player.position, buffered: player.bufferedUntil,
                         duration: player.duration, isLive: session.isLive,
-                        segments: session.sponsor.segments, chapters: session.chapters) { value, done in
+                        segments: session.sponsor.segments, chapters: session.chapters,
+                        storyboards: session.info?.storyboards) { value, done in
                     scrubbing = done ? nil : value
                     if done { player.seek(to: value) }
                     onInteract()
@@ -462,6 +463,7 @@ struct SeekBar: View {
     var isLive = false
     var segments: [SponsorSegment] = []
     var chapters: [Chapter] = []
+    var storyboards: Storyboards?
     var onScrub: (Double, Bool) -> Void
 
     @State private var hovering = false
@@ -489,11 +491,12 @@ struct SeekBar: View {
             .mask { ChapterGaps(chapters: chapters, duration: duration) }
             .frame(maxHeight: .infinity)
             .overlay(alignment: .bottomLeading) {
-                if let x = hoverX, duration > 0, !isLive {
+                if let x = hoverX ?? Self.debugHover.map({ $0 * w }), duration > 0, !isLive {
                     let t = value(at: x, width: w)
                     let title = chapters.last { $0.start <= t }?.title
-                    VStack(spacing: 2) {
-                        if let title { Text(title).lineLimit(1).font(.caption.weight(.semibold)) }
+                    VStack(spacing: 4) {
+                        if let storyboards { SeekPreview(storyboards: storyboards, time: t) }
+                        if let title { Text(title).lineLimit(1).font(.caption.weight(.semibold)).frame(maxWidth: 208) }
                         Text(PlayerControls.format(t)).monospacedDigit().font(.caption)
                     }
                     .foregroundStyle(.white)
@@ -508,8 +511,14 @@ struct SeekBar: View {
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { onScrub(value(at: $0.location.x, width: w), false) }
-                .onEnded { onScrub(value(at: $0.location.x, width: w), true) })
+                .onChanged {
+                    hoverX = min(max($0.location.x, 0), w) // no hover events arrive during a drag
+                    onScrub(value(at: $0.location.x, width: w), false)
+                }
+                .onEnded {
+                    if !hovering { hoverX = nil } // let go outside the bar
+                    onScrub(value(at: $0.location.x, width: w), true)
+                })
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .onContinuousHover { phase in
                 if case .active(let p) = phase { hoverX = p.x } else { hoverX = nil }
@@ -519,6 +528,16 @@ struct SeekBar: View {
         .opacity(isLive || duration <= 0 ? 0.4 : 1)
         .allowsHitTesting(!isLive && duration > 0)
     }
+
+    /// `-VelvetSeekPreview <0–1>`: shows the preview at this part of the bar without a pointer.
+    private static let debugHover: CGFloat? = {
+        #if DEBUG
+        let part = UserDefaults.standard.double(forKey: "VelvetSeekPreview")
+        return part > 0 ? CGFloat(min(part, 1)) : nil
+        #else
+        return nil
+        #endif
+    }()
 
     private func value(at x: CGFloat, width: CGFloat) -> Double {
         guard width > 0 else { return 0 }

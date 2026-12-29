@@ -135,6 +135,7 @@ You can disable each service in the settings, except YouTube, Google and GitHub.
 - Velvet starts a video at the position where you stopped it.
 - Captions: manual, auto-generated and auto-translated.
 - Chapters on the seek bar.
+- Preview pictures when you point at the seek bar or drag on it. Downloads and live streams do not have them.
 - Theater mode and loop.
 - SponsorBlock skips sponsor segments and other segments that you select.
 - DeArrow replaces clickbait titles and thumbnails.
