@@ -86,6 +86,20 @@ import Testing
 
 // MARK: - Caption cleaning
 
+@Suite struct RefusedSeekTests {
+    @Test func anEndRightAfterAJumpFarFromItIsNotReal() {
+        #expect(MPVPlayer.endedTooSoon(target: 60, duration: 1127, elapsed: 6))
+        #expect(MPVPlayer.endedTooSoon(target: 0, duration: 600, elapsed: 2))
+    }
+
+    @Test func realEndsAreKept() {
+        #expect(!MPVPlayer.endedTooSoon(target: 595, duration: 600, elapsed: 1)) // a seek near the end
+        #expect(!MPVPlayer.endedTooSoon(target: 300, duration: 600, elapsed: 75)) // played at 4×
+        #expect(!MPVPlayer.endedTooSoon(target: 0, duration: 20, elapsed: 5)) // a short clip
+        #expect(!MPVPlayer.endedTooSoon(target: 0, duration: 0, elapsed: 0))
+    }
+}
+
 @Suite struct CaptionErrorTests {
     @Test func aBlockedAddressIsToldApartFromOtherFailures() {
         #expect(CaptionError(status: 429) == .addressBlocked)

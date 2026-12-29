@@ -315,6 +315,16 @@ final class MPVPlayer {
     @ObservationIgnored var onLoadFailure: ((String) -> Void)?
     /// Fired when the video opened but its separate audio did not: mpv then plays it silently.
     @ObservationIgnored var onAudioMissing: (() -> Void)?
+    /// Fired with the position when YouTube refused a request inside the video. mpv then acts as if
+    /// the file ended there: playback jumps to the end, or the sound goes on over a still picture.
+    @ObservationIgnored var onSeekRefused: ((Double) -> Void)?
+    /// mpv has nothing more to download: the buffer is full, or it believes the file ended.
+    @ObservationIgnored private var downloadIdle = false
+    /// Seconds in a row that `downloadIdle` came with an empty buffer; -1 once reported.
+    @ObservationIgnored private var emptySeconds = 0
+    @ObservationIgnored private var lastEmptyCheck = Date.distantPast
+    /// Where playback last jumped to (a seek, or the start of a load), and when.
+    @ObservationIgnored private var lastJump: (target: Double, at: Date)?
     @ObservationIgnored private var expectsAudio = false
     /// On while time advances; off when playback pauses, ends or stops.
     @ObservationIgnored private let keepAwake = KeepAwake()
@@ -405,8 +415,9 @@ final class MPVPlayer {
             // YouTube throttles open-ended range requests to ~500 KB/s; 10 MB chunks get full speed.
             // YouTube sometimes refuses a good link for a moment (HTTP 403), at the start or at a
             // seek. Without a retry, a refused audio link meant a silent video, and a refused seek
-            // a stalled one. Tries again at once, then after 1 s and 3 s more.
-            ("stream-lavf-o", "request_size=10485760,reconnect_on_http_error=403,reconnect_delay_max=4"),
+            // a stalled one. Tries again at once and after 1 s; links refused for longer stay
+            // refused, and PlayerSession then gets fresh ones.
+            ("stream-lavf-o", "request_size=10485760,reconnect_on_http_error=403,reconnect_delay_max=1"),
             ("speed", String(options.speed)),
             ("loop-file", options.loop ? "inf" : "no"),
             ("audio-delay", String(options.audioDelay)),
@@ -432,6 +443,7 @@ final class MPVPlayer {
 
         for (name, format) in [
             ("pause", MPV_FORMAT_FLAG), ("paused-for-cache", MPV_FORMAT_FLAG), ("eof-reached", MPV_FORMAT_FLAG),
+            ("demuxer-cache-idle", MPV_FORMAT_FLAG),
             ("mute", MPV_FORMAT_FLAG), ("time-pos", MPV_FORMAT_DOUBLE), ("duration", MPV_FORMAT_DOUBLE),
             ("demuxer-cache-time", MPV_FORMAT_DOUBLE), ("volume", MPV_FORMAT_DOUBLE), ("speed", MPV_FORMAT_DOUBLE),
             ("video-params/w", MPV_FORMAT_DOUBLE), ("video-params/h", MPV_FORMAT_DOUBLE),
@@ -481,6 +493,8 @@ final class MPVPlayer {
 
         var fileOptions: [String] = []
         loadCount += 1
+        lastJump = (startAt, Date())
+        emptySeconds = 0
         expectsAudio = selection.audio != nil
         if let audio = selection.audio {
             var link = audio.url.absoluteString
@@ -694,6 +708,7 @@ final class MPVPlayer {
     func seek(to seconds: Double) {
         let target = max(0, duration > 0 ? min(seconds, duration - 0.5) : seconds)
         position = target
+        lastJump = (target, Date())
         hasEnded = false
         core?.command(["seek", String(target), "absolute+exact"])
     }
@@ -747,9 +762,16 @@ final class MPVPlayer {
                 onStall?(speed)
             }
         case ("eof-reached", .flag(let v)):
+            if v, !hasEnded, let jump = lastJump, expectsAudio,
+               Self.endedTooSoon(target: jump.target, duration: duration, elapsed: Date().timeIntervalSince(jump.at)) {
+                keepAwake.isOn = false
+                onSeekRefused?(jump.target)
+                return
+            }
             if v && !hasEnded { onEnded?() }
             hasEnded = v
             if v { keepAwake.isOn = false }
+        case ("demuxer-cache-idle", .flag(let v)): downloadIdle = v
         case ("mute", .flag(let v)): isMuted = v
         case ("volume", .double(let v)): volume = v
         case ("speed", .double(let v)): speed = v
@@ -765,6 +787,7 @@ final class MPVPlayer {
                 position = v
             }
             if isLoading { isLoading = false }
+            checkVideoArrives(at: v)
         case ("video-params/w", .double(let w)):
             videoSize = CGSize(width: w, height: videoSize?.height ?? 0)
             videoDimensionsChanged()
@@ -796,6 +819,25 @@ final class MPVPlayer {
         default:
             break
         }
+    }
+
+    /// Looks once a second for a video that stopped arriving far from its end.
+    private func checkVideoArrives(at time: Double) {
+        guard downloadIdle, expectsAudio, !isPaused, emptySeconds >= 0, duration - time > 15 else {
+            if emptySeconds > 0 { emptySeconds = 0 }
+            return
+        }
+        guard Date().timeIntervalSince(lastEmptyCheck) >= 1 else { return }
+        lastEmptyCheck = Date()
+        emptySeconds = (core?.double("demuxer-cache-duration") ?? 0) < 0.1 ? emptySeconds + 1 : 0
+        guard emptySeconds >= 2 else { return }
+        emptySeconds = -1
+        onSeekRefused?(time)
+    }
+
+    /// True when the end came sooner after a jump than playback at the top speed could reach it.
+    nonisolated static func endedTooSoon(target: Double, duration: Double, elapsed: Double) -> Bool {
+        duration > 0 && duration - target > 15 && elapsed * 4 < duration - target - 10
     }
 
     /// mpv only warns when the separate audio link can't be opened, so look for the track.

@@ -70,6 +70,11 @@ final class PlayerSession: Identifiable {
             self?.saveProgress()
         }
         player.onLoadFailure = { [weak self] message in self?.recoverFromLoadFailure(message) }
+        player.onSeekRefused = { [weak self] position in
+            // Not a reason for an error screen: what plays can go on.
+            guard let self, self.canGetFreshLinks else { return }
+            self.recoverFromLoadFailure("a request inside the video was refused", at: position)
+        }
         player.onAudioMissing = { [weak self] in self?.recoverFromMissingAudio() }
         player.onStall = { [weak self] mbps in self?.stalled(downloadMbps: mbps) }
     }
@@ -257,48 +262,52 @@ final class PlayerSession: Identifiable {
 
     @ObservationIgnored private var failedLoads = 0
 
-    /// mpv couldn't open the streams before playing anything (e.g. 403). Retry the same
-    /// links twice, then fetch fresh ones once, before showing an error.
-    private func recoverFromLoadFailure(_ message: String) {
-        guard let info else { return }
+    /// YouTube refused the links (HTTP 403), at the start or at a seek. mpv has already tried
+    /// again, and refused links mostly stay refused, so get fresh ones; twice before an error.
+    private func recoverFromLoadFailure(_ message: String, at position: Double? = nil) {
+        guard info != nil else { return }
+        // Failures long ago were recovered from.
+        if Date().timeIntervalSince(lastFailure) > 60 { failedLoads = 0 }
+        lastFailure = Date()
         failedLoads += 1
         log.error("Load failed (attempt \(self.failedLoads)): \(message, privacy: .public)")
-        let position = player.position
-        switch failedLoads {
-        case 1, 2:
-            loadTask = Task {
-                try? await Task.sleep(for: .seconds(1.5))
-                try? await play(info, at: position, autoplay: true)
-            }
-        case 3:
-            loadTask = Task {
-                await resolver.invalidate(video.id)
-                phase = .resolving
-                do {
-                    let fresh = try await resolver.resolve(video.id, isLive: video.kind == .live)
-                    self.info = fresh
-                    try await play(fresh, at: position, autoplay: true)
-                } catch is CancellationError {
-                } catch {
-                    restriction = error as? PlaybackRestriction
-                phase = .failed(error.localizedDescription)
-                }
-            }
-        default:
+        guard failedLoads <= 2 else {
             phase = .failed("YouTube refused the stream (\(message)). Try again in a moment.")
             player.fail(message)
+            return
+        }
+        let position = position ?? player.position
+        let again = failedLoads > 1
+        loadTask?.cancel()
+        loadTask = Task {
+            do {
+                if again { try await Task.sleep(for: .seconds(1.5)) }
+                await resolver.invalidate(video.id)
+                try Task.checkCancellation()
+                phase = .resolving
+                let fresh = try await resolver.resolve(video.id, isLive: video.kind == .live)
+                try Task.checkCancellation()
+                self.info = fresh
+                try await play(fresh, at: position, autoplay: true)
+            } catch is CancellationError {
+            } catch {
+                restriction = error as? PlaybackRestriction
+                phase = .failed(error.localizedDescription)
+            }
         }
     }
 
-    /// The video opened without its sound. mpv has already tried the audio link four times, so
-    /// go straight to fresh links. If those are refused too, let the video play without sound.
+    @ObservationIgnored private var lastFailure = Date.distantPast
+    private var canGetFreshLinks: Bool { failedLoads < 2 || Date().timeIntervalSince(lastFailure) > 60 }
+
+    /// The video opened without its sound. Load it again with fresh links; if those are refused
+    /// too, let the video play without sound.
     private func recoverFromMissingAudio() {
-        guard failedLoads < 3 else {
+        guard canGetFreshLinks else {
             log.error("The audio link was refused every time; playing without sound")
             onAudioFailed?()
             return
         }
-        failedLoads = 2
         recoverFromLoadFailure("the audio link was refused")
     }
 
