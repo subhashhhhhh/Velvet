@@ -316,6 +316,8 @@ final class MPVPlayer {
     /// Fired when the video opened but its separate audio did not: mpv then plays it silently.
     @ObservationIgnored var onAudioMissing: (() -> Void)?
     @ObservationIgnored private var expectsAudio = false
+    /// On while time advances; off when playback pauses, ends or stops.
+    @ObservationIgnored private let keepAwake = KeepAwake()
     /// Counts `load` calls, so a late check doesn't judge a newer file.
     @ObservationIgnored private var loadCount = 0
     /// Fired once when playback reaches the end (keep-open holds the last frame).
@@ -732,6 +734,7 @@ final class MPVPlayer {
     private func apply(_ name: String, _ value: MPVCore.PropertyValue) {
         switch (name, value) {
         case ("pause", .flag(let v)):
+            if v { keepAwake.isOn = false }
             if v != isPaused { isPaused = v; onPauseChange?(v); onPictureInPicturePauseChange?(v) }
         case ("paused-for-cache", .flag(let v)):
             isBuffering = v
@@ -746,6 +749,7 @@ final class MPVPlayer {
         case ("eof-reached", .flag(let v)):
             if v && !hasEnded { onEnded?() }
             hasEnded = v
+            if v { keepAwake.isOn = false }
         case ("mute", .flag(let v)): isMuted = v
         case ("volume", .double(let v)): volume = v
         case ("speed", .double(let v)): speed = v
@@ -753,6 +757,7 @@ final class MPVPlayer {
         case ("demuxer-cache-time", .double(let v)): bufferedUntil = v
         case ("time-pos", .double(let v)):
             playedSinceLoad = true
+            if !isPaused && !hasEnded { keepAwake.isOn = true } // a seek while paused also changes the time
             onTimeChange?(v)
             // mpv reports every frame; publishing ~4×/s keeps SwiftUI work negligible.
             if abs(v - lastPublishedPosition) >= 0.25 || v < lastPublishedPosition {
@@ -787,6 +792,7 @@ final class MPVPlayer {
             if expectsAudio { checkAudioOpened() }
         case MPV_EVENT_END_FILE:
             isLoading = false
+            keepAwake.isOn = false
         default:
             break
         }

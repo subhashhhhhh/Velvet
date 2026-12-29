@@ -133,6 +133,7 @@ You can disable each service in the settings, except YouTube, Google and GitHub.
 - Playback with mpv and hardware decoding.
 - Quality up to 4K. HDR video shows in HDR on displays that can show it.
 - Velvet starts a video at the position where you stopped it.
+- The Mac and its display stay awake while a video plays.
 - Captions: manual, auto-generated and auto-translated.
 - Chapters on the seek bar.
 - Preview pictures when you point at the seek bar or drag on it. Downloads and live streams do not have them.
