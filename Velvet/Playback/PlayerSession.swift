@@ -208,10 +208,13 @@ final class PlayerSession: Identifiable {
 
     func noteLivePause() { if isLive { isBehindLive = true } }
 
+    /// Set when the second client had no link for a video (see `splitSelection`).
+    private static var skipSecondLinkUntil = Date.distantPast
+
     /// The selection with its video served by SplitStreamServer from this client's link and
     /// the embedded player's (waits up to 6 s for that one; nil to play as usual).
     private func splitSelection(_ s: StreamInfo.Selection) async -> StreamInfo.Selection? {
-        guard let length = s.video.contentLength else { return nil }
+        guard let length = s.video.contentLength, Date() >= Self.skipSecondLinkUntil else { return nil }
         let resolver = resolver
         let videoId = video.id
         let mirror = await withTaskGroup(of: StreamInfo?.self) { group -> StreamInfo? in
@@ -222,6 +225,10 @@ final class PlayerSession: Identifiable {
             return first
         }
         guard let twin = mirror?.formats.first(where: { $0.id == s.video.id }) else {
+            guard !Task.isCancelled else { return nil } // the viewer left; this says nothing about the link
+            // The answer took 3–6 s, and playback waited for it. YouTube often gives the second
+            // client no separate streams at all, so don't make the next videos wait too.
+            Self.skipSecondLinkUntil = Date().addingTimeInterval(60 * 60)
             log.info("No second link for format \(s.video.id, privacy: .public); playing from one")
             return nil
         }
