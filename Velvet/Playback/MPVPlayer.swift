@@ -124,7 +124,8 @@ private nonisolated final class MPVCore: @unchecked Sendable {
         mpv_set_option(mpv, "wid", MPV_FORMAT_INT64, &wid)
         for (k, v) in options { check(mpv_set_option_string(mpv, k, v), "option \(k)=\(v)") }
         #if DEBUG
-        mpv_request_log_messages(mpv, "warn")
+        // `-VelvetMPVLog v`: mpv's own log at this level (e.g. to see which audio output it opens).
+        mpv_request_log_messages(mpv, UserDefaults.standard.string(forKey: "VelvetMPVLog") ?? "warn")
         #endif
 
         guard mpv_initialize(mpv) >= 0 else {
@@ -147,6 +148,15 @@ private nonisolated final class MPVCore: @unchecked Sendable {
         var v = 0.0
         return mpv_get_property(handle, name, MPV_FORMAT_DOUBLE, &v) >= 0 ? v : nil
     }
+
+    #if DEBUG
+    /// Reads a property as text now (thread-safe C API).
+    func string(_ name: String) -> String? {
+        guard let handle, let value = mpv_get_property_string(handle, name) else { return nil }
+        defer { mpv_free(value) }
+        return String(cString: value)
+    }
+    #endif
 
     func observe(_ name: String, _ format: mpv_format) {
         guard let handle else { return }
@@ -303,6 +313,11 @@ final class MPVPlayer {
     @ObservationIgnored var onPauseChange: ((Bool) -> Void)?
     /// Fired when a load fails before any frame played (e.g. HTTP 403), so the owner can retry.
     @ObservationIgnored var onLoadFailure: ((String) -> Void)?
+    /// Fired when the video opened but its separate audio did not: mpv then plays it silently.
+    @ObservationIgnored var onAudioMissing: (() -> Void)?
+    @ObservationIgnored private var expectsAudio = false
+    /// Counts `load` calls, so a late check doesn't judge a newer file.
+    @ObservationIgnored private var loadCount = 0
     /// Fired once when playback reaches the end (keep-open holds the last frame).
     @ObservationIgnored var onEnded: (() -> Void)?
     /// Playback stalled waiting for data; the argument is mpv's download rate in Mbit/s.
@@ -386,7 +401,10 @@ final class MPVPlayer {
             ("demuxer-max-back-bytes", "20MiB"),
             ("network-timeout", "15"),
             // YouTube throttles open-ended range requests to ~500 KB/s; 10 MB chunks get full speed.
-            ("stream-lavf-o", "request_size=10485760"),
+            // YouTube sometimes refuses a good link for a moment (HTTP 403), at the start or at a
+            // seek. Without a retry, a refused audio link meant a silent video, and a refused seek
+            // a stalled one. Tries again at once, then after 1 s and 3 s more.
+            ("stream-lavf-o", "request_size=10485760,reconnect_on_http_error=403,reconnect_delay_max=4"),
             ("speed", String(options.speed)),
             ("loop-file", options.loop ? "inf" : "no"),
             ("audio-delay", String(options.audioDelay)),
@@ -460,8 +478,18 @@ final class MPVPlayer {
         core.set("http-header-fields", extra.map(Self.escapeListItem).joined(separator: ","))
 
         var fileOptions: [String] = []
+        loadCount += 1
+        expectsAudio = selection.audio != nil
         if let audio = selection.audio {
-            fileOptions.append("audio-file=\(Self.quoted(audio.url.absoluteString))")
+            var link = audio.url.absoluteString
+            #if DEBUG
+            // `-VelvetBreakAudio <n>`: the first n loads get an audio link that YouTube refuses.
+            if loadCount <= UserDefaults.standard.integer(forKey: "VelvetBreakAudio") {
+                link = link.replacingOccurrences(of: "&expire=", with: "&expire=1")
+                    .replacingOccurrences(of: "?expire=", with: "?expire=1")
+            }
+            #endif
+            fileOptions.append("audio-file=\(Self.quoted(link))")
         }
         if startAt > 1 { fileOptions.append("start=\(Int(startAt))") }
         core.setFlag("pause", !autoplay)
@@ -647,6 +675,16 @@ final class MPVPlayer {
 
     // MARK: - Controls
 
+    #if DEBUG
+    /// What mpv does with the audio now: track, output, clock and buffer.
+    func debugAudioState() -> String {
+        ["time-pos", "audio-pts", "avsync", "aid", "current-ao", "pause", "mute", "volume", "ao-volume", "ao-mute", "paused-for-cache",
+         "demuxer-cache-duration", "video-params/h", "sid"]
+            .map { "\($0)=\(core?.string($0) ?? "nil")" }
+            .joined(separator: " ")
+    }
+    #endif
+
     func play() { if hasEnded { seek(to: 0) }; core?.setFlag("pause", false) }
     func pause() { core?.setFlag("pause", true) }
     func togglePause() { isPaused ? play() : pause() }
@@ -746,10 +784,23 @@ final class MPVPlayer {
         switch event {
         case MPV_EVENT_FILE_LOADED:
             isLoading = false
+            if expectsAudio { checkAudioOpened() }
         case MPV_EVENT_END_FILE:
             isLoading = false
         default:
             break
+        }
+    }
+
+    /// mpv only warns when the separate audio link can't be opened, so look for the track.
+    private func checkAudioOpened() {
+        let load = loadCount
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, load == self.loadCount, let core = self.core,
+                  core.double("track-list/count") ?? 0 > 0, // 0: stopped in the meantime
+                  core.double("current-tracks/audio/id") == nil else { return }
+            self.onAudioMissing?()
         }
     }
 

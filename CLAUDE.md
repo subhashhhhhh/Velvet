@@ -128,6 +128,9 @@ Start the Debug build with these arguments to test a feature:
 | `-VelvetWindowWidth <points>` | Sets the window width. Use it for layout checks. |
 | `-VelvetPiPTest YES`, `-VelvetPiPSkipTest YES` | Tests PiP and the PiP skip buttons. |
 | `-VelvetScrollPiPTest YES` | Scrolls the watch page to start and stop PiP. `-VelvetScrollY <points>` sets the depth. A second later it clicks the search field and logs whether search opened (it must) and whether the video paused (it must not): with `-VelvetScrollY 250` the player is under the top bar. Bring the test window to the front for the click. The jump is an AppKit scroll, which can leave the lazy page layout stale; the page looks wrong in screenshots, but real scrolling is fine. |
+| `-VelvetAudioTest YES` | With `-VelvetPlay` and a 4K video: logs the audio state each second for 50 s (category `Test`) through two quality changes, a seek and a pause. `audio-pts` must follow `time-pos`. |
+| `-VelvetBreakAudio <n>` | The first n loads get an audio link that YouTube refuses (HTTP 403). With 1, the sound must come back by itself; with 99, the video must play without sound and show a notice. |
+| `-VelvetMPVLog <level>` | mpv's own log level (`v`, `debug`; normally `warn`), in category `mpv`. The log contains stream links. |
 | `-VelvetFullscreenTest YES`, `-VelvetResizeTest YES` | Tests fullscreen and window resize. |
 | `-VelvetAccountTest YES` | Opens the account panel (top bar picture) at 6 s. |
 | `-VelvetSettingsTest YES` | Opens the Settings window at 3 s. `-VelvetSettingsPane <pane>` (general, feed, playback, notifications, sponsorBlock, deArrow, account, advanced) picks the pane. Logs the window size and how far down the window buttons sit (26 pt, as in the main window). |

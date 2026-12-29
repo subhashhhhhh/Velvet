@@ -335,6 +335,7 @@ final class AppModel {
         s.localStreams = { [weak self] id in self?.downloads.localStreams(for: id) }
         s.page.accountName = { [weak self] in self?.account?.name }
         s.page.accountPhoto = { [weak self] in self?.account?.photo }
+        s.onAudioFailed = { [weak self] in self?.showToast("YouTube refused the sound for this video. Try again in a moment.", seconds: 6) }
         s.onQualityLowered = { [weak self] label in self?.showToast("Lowered to \(label) to stop buffering") }
         s.player.onEnded = { [weak self, weak s] in
             guard let self, let s, s === self.watching, self.settings.queueAutoAdvance else { return }
@@ -1060,11 +1061,11 @@ final class AppModel {
     /// The video whose "Save to Playlist" sheet is open.
     var playlistPickerVideo: Video?
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, seconds: Double = 2.5) {
         toast = message
         toastTask?.cancel()
         toastTask = Task {
-            try? await Task.sleep(for: .seconds(2.5))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             toast = nil
         }
@@ -1617,6 +1618,26 @@ final class AppModel {
         if let id = UserDefaults.standard.string(forKey: "VelvetPlay"), !id.isEmpty {
             let start = UserDefaults.standard.double(forKey: "VelvetStart")
             open(Video(id: id, title: "Debug: \(id)"), at: start > 0 ? start : nil)
+            // `-VelvetAudioTest YES`: logs the audio state each second for 50 s, while the
+            // quality changes to 1080p (12 s) and back (20 s), then a seek (30 s) and a pause (38–40 s).
+            if UserDefaults.standard.bool(forKey: "VelvetAudioTest") {
+                Task {
+                    let test = Logger(subsystem: "com.subhash.Velvet", category: "Test")
+                    for second in 0..<50 {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard let session = watching else { continue }
+                        switch second {
+                        case 12: session.setQuality(.p1080); test.info("audio: to 1080p")
+                        case 20: session.setQuality(.p2160); test.info("audio: to 2160p")
+                        case 30: session.player.seek(to: 300); test.info("audio: seek")
+                        case 38: session.player.pause(); test.info("audio: pause")
+                        case 40: session.player.play(); test.info("audio: play")
+                        default: break
+                        }
+                        test.info("audio \(second, privacy: .public)s \(session.player.debugAudioState(), privacy: .public)")
+                    }
+                }
+            }
             // `-VelvetPiPTest YES`: enter PiP after 6s, pause in PiP, leave after 12s.
             if UserDefaults.standard.bool(forKey: "VelvetPiPTest") {
                 Task {

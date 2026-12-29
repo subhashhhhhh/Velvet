@@ -70,6 +70,7 @@ final class PlayerSession: Identifiable {
             self?.saveProgress()
         }
         player.onLoadFailure = { [weak self] message in self?.recoverFromLoadFailure(message) }
+        player.onAudioMissing = { [weak self] in self?.recoverFromMissingAudio() }
         player.onStall = { [weak self] mbps in self?.stalled(downloadMbps: mbps) }
     }
 
@@ -134,6 +135,7 @@ final class PlayerSession: Identifiable {
     func setQuality(_ q: VideoQuality) {
         guard q != quality, let info else { quality = q; return }
         quality = q
+        failedLoads = 0 // new links to try, so a refused one gets its retries again
         let (position, playing) = (player.position, !player.isPaused)
         loadTask?.cancel()
         loadTask = Task { try? await play(info, at: position, autoplay: playing) }
@@ -274,6 +276,21 @@ final class PlayerSession: Identifiable {
             player.fail(message)
         }
     }
+
+    /// The video opened without its sound. mpv has already tried the audio link four times, so
+    /// go straight to fresh links. If those are refused too, let the video play without sound.
+    private func recoverFromMissingAudio() {
+        guard failedLoads < 3 else {
+            log.error("The audio link was refused every time; playing without sound")
+            onAudioFailed?()
+            return
+        }
+        failedLoads = 2
+        recoverFromLoadFailure("the audio link was refused")
+    }
+
+    /// Called when the video plays without sound because its audio can't be loaded (for a notice).
+    @ObservationIgnored var onAudioFailed: (() -> Void)?
 
     // MARK: Suspend (a Short opened from this video's page)
 
