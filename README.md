@@ -122,6 +122,7 @@ You can disable each service in the settings, except YouTube, Google and GitHub.
 - Subscriptions: the newest videos and Shorts from your channels.
 - Search with suggestions and your past searches.
 - History, Watch Later, Playlists and Liked videos.
+- When you refresh Home, Velvet shows other recommendations from your YouTube feed, not the videos that it showed a moment ago.
 - Channel pages. You can search in a channel and play all its videos.
 - Live streams with live chat.
 - Shorts in a vertical player.

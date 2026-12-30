@@ -1180,6 +1180,21 @@ final class AppModel {
         linksReady = true
         openPendingLinks()
         #if DEBUG
+        // `-VelvetRefreshTest YES`: refreshes Home three times from 8 s and logs how much changed.
+        if UserDefaults.standard.bool(forKey: "VelvetRefreshTest") {
+            Task {
+                let test = Logger(subsystem: "com.subhash.Velvet", category: "Test")
+                try? await Task.sleep(for: .seconds(8))
+                for n in 1...3 {
+                    guard let feed = homeFeed else { return }
+                    let old = feed.videos.map(\.id), start = ContinuousClock.now
+                    await feed.refresh()
+                    let new = feed.videos.map(\.id)
+                    test.info("Refresh \(n): \(new.count) videos, \(Set(new.prefix(12)).intersection(old.prefix(12)).count) of the first 12 repeated, \(feed.debugRepeats) that were on screen before, in \(ContinuousClock.now - start, privacy: .public)")
+                    try? await Task.sleep(for: .seconds(4))
+                }
+            }
+        }
         // `-VelvetDumpJSON <videoId> -VelvetDumpDir <path>`: save raw (read-only) responses for
         // parser work: the watch page, its first comments and replies pages, and the home feed.
         if let id = UserDefaults.standard.string(forKey: "VelvetDumpJSON"), !id.isEmpty,

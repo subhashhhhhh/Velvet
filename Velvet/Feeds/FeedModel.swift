@@ -55,6 +55,27 @@ final class FeedModel {
         #endif
     }
 
+    /// The Home refresh button: new videos in place of the ones just shown. YouTube answers a
+    /// quick second request with nearly the same first page (it doesn't know what Velvet
+    /// showed), but the pages after it are full of other recommendations.
+    func refresh() async {
+        guard !isLoading else { return }
+        shown.startOver()
+        await reload()
+    }
+
+    /// A card came on screen.
+    func noteShown(_ video: Video) { shown.note(video.id) }
+
+    #if DEBUG
+    /// Videos in the feed that an earlier one already showed on screen.
+    var debugRepeats: Int { videos.filter { shown.wasRecent($0.id) }.count }
+    #endif
+
+    @ObservationIgnored private var shown = ShownVideos()
+    /// Skipped because they were just shown; used if the feed runs out of others.
+    @ObservationIgnored private var heldBack: [Video] = []
+
     /// Explicit refresh (button / ⌘R): refetches the topic on screen. Refreshing "All" also
     /// refreshes the topic list, so every cached topic is dropped too.
     func reload() async {
@@ -64,8 +85,8 @@ final class FeedModel {
     }
 
     private func fetchFresh() async {
-        videos = []; shorts = []; seen = []; continuation = nil
-        await load(continuation: shownChip?.token)
+        videos = []; shorts = []; seen = []; heldBack = []; continuation = nil
+        await load(continuation: shownChip?.token, wanting: 16)
         hasLoaded = true
     }
 
@@ -79,10 +100,10 @@ final class FeedModel {
         chipTask = Task {
             while isLoading { try? await Task.sleep(for: .milliseconds(50)) }
             guard !Task.isCancelled, selectedChip == chip, shownChip != chip else { return }
-            topicCache[shownChip?.id ?? ""] = TopicFeed(videos: videos, shorts: shorts, seen: seen, continuation: continuation)
+            topicCache[shownChip?.id ?? ""] = TopicFeed(videos: videos, shorts: shorts, seen: seen, heldBack: heldBack, continuation: continuation)
             shownChip = chip
             if let cached = topicCache[chip?.id ?? ""] {
-                videos = cached.videos; shorts = cached.shorts; seen = cached.seen; continuation = cached.continuation
+                videos = cached.videos; shorts = cached.shorts; seen = cached.seen; heldBack = cached.heldBack; continuation = cached.continuation
                 error = nil
             } else {
                 await fetchFresh()
@@ -100,6 +121,7 @@ final class FeedModel {
         let videos: [Video]
         let shorts: [Video]
         let seen: Set<String>
+        let heldBack: [Video]
         let continuation: String?
     }
 
@@ -108,17 +130,28 @@ final class FeedModel {
         await load(continuation: token)
     }
 
-    private func load(continuation token: String?) async {
+    /// Loads the next page, or several (at most 5) while they hold mostly videos that were just
+    /// shown: until `wanting` others arrived.
+    private func load(continuation token: String?, wanting: Int = 1) async {
         isLoading = true
         error = nil
         defer { isLoading = false }
         do {
-            let page = try await Self.fetch(source, continuation: token, client: client, hidingPromotions: hidesPromotions(), hidingNews: hidesNews())
-            if token == nil, !page.chips.isEmpty { chips = page.chips }
-            for v in page.videos where seen.insert(v.id).inserted {
-                if v.kind == .short { shorts.append(v) } else { videos.append(v) }
+            var token = token, added = 0, pages = 0
+            repeat {
+                let page = try await Self.fetch(source, continuation: token, client: client, hidingPromotions: hidesPromotions(), hidingNews: hidesNews())
+                if token == nil, !page.chips.isEmpty { chips = page.chips }
+                for v in page.videos where seen.insert(v.id).inserted {
+                    if v.kind == .short { shorts.append(v) } else if shown.wasRecent(v.id) { heldBack.append(v) } else { videos.append(v); added += 1 }
+                }
+                continuation = page.continuation
+                token = page.continuation
+                pages += 1
+            } while !shown.isEmpty && added < wanting && token != nil && pages < 5
+            if added == 0 || continuation == nil {
+                videos += heldBack
+                heldBack = []
             }
-            continuation = page.continuation
             MemoryRelief.soon()
         } catch {
             log.error("Feed load failed: \(error.localizedDescription, privacy: .public)")
@@ -146,6 +179,25 @@ final class FeedModel {
         // The feed's own "load more" token sits after its items, so take the last one.
         return Page(videos: VideoParser.videos(in: json, skipping: hidingPromotions ? VideoParser.promotionKeys : [], skippingNews: hidingNews), continuation: VideoParser.continuations(in: json).last,
                     chips: token == nil ? FeedChip.chips(in: json) : [])
+    }
+}
+
+/// Which videos the last few refreshes showed.
+nonisolated struct ShownVideos {
+    /// Older ones may come back: a feed has only so many good recommendations.
+    static let refreshes = 3
+    private var now: Set<String> = []
+    private var before: [Set<String>] = []
+
+    var isEmpty: Bool { before.allSatisfy(\.isEmpty) }
+    mutating func note(_ id: String) { now.insert(id) }
+    /// True if a feed before the current one showed it.
+    func wasRecent(_ id: String) -> Bool { before.contains { $0.contains(id) } }
+
+    /// The feed is about to be replaced.
+    mutating func startOver() {
+        before = Array(([now] + before).prefix(Self.refreshes))
+        now = []
     }
 }
 

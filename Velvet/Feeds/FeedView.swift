@@ -77,6 +77,7 @@ struct FeedView: View {
                     .buttonStyle(.plain)
                     .trackedInGrid(video.id, grid: index, by: tracker)
                     .onAppear {
+                        feed.noteShown(video)
                         // Fetch the next page when one of the last few visible cards appears.
                         if all.suffix(8).contains(where: { $0.id == video.id }) {
                             Task { await feed.loadMore() }

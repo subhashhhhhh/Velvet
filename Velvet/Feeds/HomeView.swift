@@ -26,7 +26,7 @@ struct HomeView: View {
         }
         .navigationTitle("Home")
         .topBarActions(app.authState == .signedIn
-                       ? [TopBarAction(id: "Refresh", symbol: "arrow.clockwise", shortcut: "r") { Task { await app.homeFeed?.reload() } }]
+                       ? [TopBarAction(id: "Refresh", symbol: "arrow.clockwise", shortcut: "r") { Task { await app.homeFeed?.refresh() } }]
                        : [])
     }
 }

@@ -116,6 +116,7 @@ Start the Debug build with these arguments to test a feature:
 | `-VelvetChannel <channelId>` | Opens the channel page. Add `-VelvetChannelSearch "words"` to search inside it at 4 s and log the results. |
 | `-VelvetChannelPagesTest <n>` | With `-VelvetChannel`: loads n more pages of the channel tab at 6 s, as scrolling does, and logs the video counts. |
 | `-VelvetChip <n>` | Selects home topic chip n, then tests the topic cache. |
+| `-VelvetRefreshTest YES` | Refreshes Home three times from 8 s and logs how many of the first 12 videos repeated, how many videos were on screen before (must be 0) and how long it took (category `Test`). |
 | `-VelvetNavigateTest YES` | Goes to History (video moves to PiP), then opens the video again. |
 | `-VelvetKeyTest "t,i,i"` | With `-VelvetPlay`: from 8 s, posts each key as a real key event, 4 s apart (`-VelvetKeyGap <seconds>` to change), and logs the page state and search text. Write `cmd+k` for ⌘K. |
 | `-VelvetMinimizeTest YES` | Does what the I key does at 8 s: back to the previous page, video in PiP. |
